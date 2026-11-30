@@ -9,7 +9,7 @@ import {
   mapYoutubeRate,
   normalizeSoundFx,
 } from "./audio-fx.js?v=1";
-import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=17";
+import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=18";
 import { buildShuffledQueue, detectExternalMusicUrl, isLocalOrLanHostname, parseClientLrc } from "./lrc-utils.js?v=20";
 
 const STORAGE_KEY = "aura_playlists_v1";
@@ -61,9 +61,9 @@ const extSavePlBtn = document.getElementById("ext-save-pl-btn");
 const albumArt = document.getElementById("album-art");
 const artPlaceholder = document.getElementById("art-placeholder");
 const artContainer = document.getElementById("art-container");
-const eqBars = Array.from(document.querySelectorAll("#cover-eq span"));
 const trackTitleEl = document.getElementById("track-title");
 const trackArtistEl = document.getElementById("track-artist");
+const activeFxChip = document.getElementById("active-fx-chip");
 const favBtn = document.getElementById("fav-btn");
 const addToPlBtn = document.getElementById("add-to-pl-btn");
 
@@ -142,6 +142,9 @@ const dialogCloseBtn = document.getElementById("dialog-close-btn");
 const audioFxBtn = document.getElementById("audio-fx-btn");
 const audioFxModal = document.getElementById("audio-fx-modal");
 const audioFxCloseBtn = document.getElementById("audio-fx-close-btn");
+const fxTabBar = document.getElementById("fx-tab-bar");
+const fxTabBtns = Array.from(document.querySelectorAll("#fx-tab-bar .fx-tab-btn"));
+const fxTabPanes = Array.from(document.querySelectorAll(".fx-tab-pane"));
 const fxYtNotice = document.getElementById("fx-yt-notice");
 const eqPresetsEl = document.getElementById("eq-presets");
 const eqBandSliders = Array.from(document.querySelectorAll("#eq-bands input[type='range']"));
@@ -958,26 +961,35 @@ function updateTrackDisplay(track) {
   if (!track) return;
   trackTitleEl.textContent = track.title;
   trackArtistEl.textContent = track.artist;
-  attachThumbFallback(albumArt, track.videoId);
-  albumArt.src = track.thumbnail;
+  const fallback = `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`;
+  const nextSrc = track.thumbnail || fallback;
+  if (albumArt.getAttribute("src") !== nextSrc) {
+    albumArt.classList.add("art-switching");
+    albumArt.onload = () => albumArt.classList.remove("art-switching");
+    albumArt.onerror = () => {
+      if (albumArt.src !== fallback) albumArt.src = fallback;
+      albumArt.classList.remove("art-switching");
+    };
+    albumArt.src = nextSrc;
+    if (albumArt.complete) albumArt.classList.remove("art-switching");
+  }
   albumArt.classList.remove("hidden");
   artPlaceholder.classList.add("hidden");
   document.body.setAttribute("data-has-track", "true");
   if (ambientCoverImg) {
     ambientCoverImg.classList.remove("loaded");
-    const fallback = `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`;
     ambientCoverImg.onload = () => ambientCoverImg.classList.add("loaded");
     ambientCoverImg.onerror = () => {
       if (ambientCoverImg.src !== fallback) ambientCoverImg.src = fallback;
     };
-    ambientCoverImg.src = track.thumbnail || fallback;
+    ambientCoverImg.src = nextSrc;
     ambientCoverLayer?.classList.toggle("visible", Boolean(prefs.albumBackdrop));
   }
   if (miniTitle) miniTitle.textContent = track.title;
   if (miniArtist) miniArtist.textContent = track.artist;
   if (miniAlbumArt) {
     attachThumbFallback(miniAlbumArt, track.videoId);
-    miniAlbumArt.src = track.thumbnail;
+    miniAlbumArt.src = nextSrc;
   }
 }
 
@@ -1402,10 +1414,54 @@ function applyAudioFxSettings() {
   applySoundFxSettings();
 }
 
+function syncRangeFill(inputEl) {
+  if (!inputEl) return;
+  const min = parseFloat(inputEl.min || "0");
+  const max = parseFloat(inputEl.max || "100");
+  const val = parseFloat(inputEl.value || "0");
+  const span = max - min;
+  const pct = span > 0 ? Math.min(100, Math.max(0, ((val - min) / span) * 100)) : 0;
+  const formatted = `${pct.toFixed(1)}%`;
+  if (inputEl.dataset.lastPct !== formatted) {
+    inputEl.dataset.lastPct = formatted;
+    inputEl.style.setProperty("--range-pct", formatted);
+  }
+}
+
+function switchFxTab(tabId = "sound") {
+  fxTabBtns.forEach((btn) => {
+    const isActive = btn.dataset.fxTab === tabId;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-selected", String(isActive));
+  });
+  fxTabPanes.forEach((pane) => {
+    pane.classList.toggle("hidden", pane.dataset.fxPane !== tabId);
+  });
+}
+
+function updateActiveFxChip(fx, matchedPreset) {
+  if (!activeFxChip) return;
+  if (!fx || matchedPreset === "normal") {
+    activeFxChip.classList.add("hidden");
+    activeFxChip.textContent = "";
+    return;
+  }
+  const presetLabel = SOUND_MODE_PRESETS[matchedPreset]?.label || "Custom FX";
+  const parts = [presetLabel];
+  if (Math.abs(fx.speed - 1) >= 0.015) {
+    parts.push(`${fx.speed.toFixed(2)}×`);
+  }
+  if (fx.spatial8D && matchedPreset !== "8d") parts.push("8D");
+  if (fx.crackle && matchedPreset === "custom") parts.push("Vinyl");
+  activeFxChip.textContent = parts.join(" · ");
+  activeFxChip.classList.remove("hidden");
+}
+
 function syncAudioFxUI() {
   eqBandSliders.forEach((slider, idx) => {
     const val = Number(prefs.eqBands?.[idx] ?? 0);
     slider.value = String(val);
+    syncRangeFill(slider);
     const label = document.getElementById(`eq-val-${idx}`);
     if (label) label.textContent = `${val > 0 ? "+" : ""}${val} dB`;
   });
@@ -1424,15 +1480,25 @@ function syncAudioFxUI() {
   soundModePills?.querySelectorAll(".sound-mode-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.soundMode === matchedPreset);
   });
-  if (fxSpeedSlider) fxSpeedSlider.value = fx.speed.toFixed(2);
+  if (fxSpeedSlider) {
+    fxSpeedSlider.value = fx.speed.toFixed(2);
+    syncRangeFill(fxSpeedSlider);
+  }
   if (fxSpeedVal) fxSpeedVal.textContent = `${fx.speed.toFixed(2)}×`;
-  if (fxReverbSlider) fxReverbSlider.value = String(Math.round(fx.reverb * 100));
+  if (fxReverbSlider) {
+    fxReverbSlider.value = String(Math.round(fx.reverb * 100));
+    syncRangeFill(fxReverbSlider);
+  }
   if (fxReverbVal) fxReverbVal.textContent = `${Math.round(fx.reverb * 100)}%`;
-  if (fxWarmthSlider) fxWarmthSlider.value = String(Math.round(fx.warmth * 100));
+  if (fxWarmthSlider) {
+    fxWarmthSlider.value = String(Math.round(fx.warmth * 100));
+    syncRangeFill(fxWarmthSlider);
+  }
   if (fxWarmthVal) fxWarmthVal.textContent = `${Math.round(fx.warmth * 100)}%`;
   if (fxPitchLockToggle) fxPitchLockToggle.checked = Boolean(fx.pitchLock);
   if (fxCrackleToggle) fxCrackleToggle.checked = Boolean(fx.crackle);
   if (fx8dToggle) fx8dToggle.checked = Boolean(fx.spatial8D);
+  updateActiveFxChip(fx, matchedPreset);
   visIntensityPills?.querySelectorAll(".vis-int-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.intensity === (prefs.visualIntensity || "balanced"));
   });
@@ -1569,6 +1635,15 @@ function resetDeckGains() {
 audioFxBtn?.addEventListener("click", () => {
   syncAudioFxUI();
   audioFxModal?.classList.remove("hidden");
+});
+activeFxChip?.addEventListener("click", () => {
+  switchFxTab("sound");
+  syncAudioFxUI();
+  audioFxModal?.classList.remove("hidden");
+});
+fxTabBar?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".fx-tab-btn");
+  if (btn?.dataset.fxTab) switchFxTab(btn.dataset.fxTab);
 });
 audioFxCloseBtn?.addEventListener("click", () => audioFxModal?.classList.add("hidden"));
 audioFxModal?.addEventListener("click", (e) => {
@@ -2673,6 +2748,20 @@ cardShareBtn?.addEventListener("click", async () => {
   } catch {}
 });
 
+function renderTrackSkeletons(targetEl, count = 6) {
+  if (!targetEl) return;
+  const rows = Array.from({ length: count }, () => `
+    <div class="skeleton-row" aria-hidden="true">
+      <div class="skeleton-thumb"></div>
+      <div class="skeleton-lines">
+        <div class="skeleton-line title"></div>
+        <div class="skeleton-line sub"></div>
+      </div>
+    </div>
+  `).join("");
+  targetEl.innerHTML = `<div class="skeleton-list">${rows}</div>`;
+}
+
 // ================= SEARCH, EXTERNAL URL & TRENDING =================
 let searchTimer = null;
 searchInput.addEventListener("input", () => {
@@ -2723,7 +2812,7 @@ searchInput.addEventListener("input", () => {
     }
 
     listHeading.textContent = `YouTube Results for "${q}"`;
-    trackListEl.innerHTML = `<div class="skeleton-loader">Searching YouTube...</div>`;
+    renderTrackSkeletons(trackListEl, 6);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
       const data = await res.json();
@@ -2746,7 +2835,7 @@ async function loadDiscover() {
   hideExternalImportBanner();
   if (hasListeningHistory()) {
     listHeading.textContent = "Recommended For You";
-    trackListEl.innerHTML = `<div class="skeleton-loader">Finding songs you'll love...</div>`;
+    renderTrackSkeletons(trackListEl, 6);
     try {
       const payload = {
         seedVideoIds: getRecentVideoIds(5),
@@ -2769,7 +2858,7 @@ async function loadDiscover() {
   }
 
   listHeading.textContent = "Curated Spatial Mix";
-  trackListEl.innerHTML = `<div class="skeleton-loader">Loading curated mix...</div>`;
+  renderTrackSkeletons(trackListEl, 6);
   try {
     const res = await fetch("/api/trending");
     const data = await res.json();
@@ -2866,6 +2955,7 @@ nextBtn.addEventListener("click", () => {
 
 seekBar.addEventListener("input", () => {
   isScrubbing = true;
+  syncRangeFill(seekBar);
   timeCurrent.textContent = formatTime(parseFloat(seekBar.value));
 });
 
@@ -2876,6 +2966,7 @@ seekBar.addEventListener("change", () => {
 
 volumeBar.addEventListener("input", () => {
   const val = parseFloat(volumeBar.value);
+  syncRangeFill(volumeBar);
   prefs.volume = val;
   savePrefs();
   if (masterGain) {
@@ -3314,14 +3405,6 @@ function mainLoop(now) {
     artContainer.style.setProperty("--bass", smoothBass.toFixed(3));
     artContainer.style.setProperty("--mid", smoothMid.toFixed(3));
 
-    const bins = [1, 3, 9, 22, 48];
-    eqBars.forEach((bar, i) => {
-      const level = !hasLiveFFT
-        ? Math.min(1, 0.22 + beatState.rawPulse * (0.48 - i * 0.04) + 0.34 * Math.abs(Math.sin(beatState.phase * Math.PI * 2 + i * 0.7)))
-        : Math.min(1, Math.max(0.18, (freqData[bins[i]] || 0) / 255 + beatPulse * 0.14));
-      bar.style.height = `${Math.round(level * 100)}%`;
-    });
-
     drawCoverSpectrumHalo(now, bNorm, mNorm, hNorm, true, beatState, hasLiveFFT);
     updateBeatTempoUI(beatState, true);
     updateMediaSessionPosition(false);
@@ -3343,7 +3426,6 @@ function mainLoop(now) {
     applyBeatCssVars(0, 0, beatState.bpm);
     artContainer.style.setProperty("--bass", smoothBass.toFixed(3));
     artContainer.style.setProperty("--mid", smoothMid.toFixed(3));
-    eqBars.forEach((bar) => { bar.style.height = "22%"; });
     drawCoverSpectrumHalo(now, 0.03, 0.02, 0.02, false, beatState, false);
     updateBeatTempoUI(beatState, false);
   }
@@ -3355,6 +3437,7 @@ function mainLoop(now) {
 
   if (!isScrubbing && Number.isFinite(curTime)) {
     seekBar.value = curTime;
+    syncRangeFill(seekBar);
     timeCurrent.textContent = formatTime(curTime);
   }
 
@@ -3505,6 +3588,7 @@ function toggleMute() {
       if (typeof ytPlayer.mute === "function") ytPlayer.mute();
       volumeBar.value = "0";
     }
+    syncRangeFill(volumeBar);
     return;
   }
 
@@ -3520,6 +3604,7 @@ function toggleMute() {
     if (masterGain) masterGain.gain.value = restored;
     else activeDeck.volume = restored;
   }
+  syncRangeFill(volumeBar);
 }
 
 volMuteBtn?.addEventListener("click", toggleMute);
@@ -3552,6 +3637,8 @@ if ("serviceWorker" in navigator) {
 initMediaSession();
 updateTransportModeUI();
 syncAudioFxUI();
+syncRangeFill(volumeBar);
+syncRangeFill(seekBar);
 applyVisualPreferences();
 loadQueueState();
 renderQueue();

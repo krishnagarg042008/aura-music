@@ -21,6 +21,8 @@ export class LyricsEngine {
     this.synced = false;
     this.wordNative = false;
     this.activeLineIdx = -1;
+    this.activeInterludeAnchor = null;
+    this.interludeEl = null;
     this.offset = 0.0;
     this.userScrolling = false;
     this.scrollTimer = null;
@@ -59,6 +61,8 @@ export class LyricsEngine {
     if (!this.selectionMode) {
       this.selectedLineIndices.clear();
       this.lineNodes.forEach((n) => n.classList.remove("selected-for-card"));
+    } else {
+      this._hideInterlude();
     }
     this.container.classList.toggle("selection-mode", this.selectionMode);
     this.onSelectionChange?.(this.getSelectedLines());
@@ -149,6 +153,7 @@ export class LyricsEngine {
     });
 
     this.activeLineIdx = -1;
+    this.activeInterludeAnchor = null;
     this.userScrolling = false;
     this.selectedLineIndices.clear();
     this.onSelectionChange?.([]);
@@ -162,6 +167,8 @@ export class LyricsEngine {
     this.wordNodes = [];
     this.sublineNodes = [];
     this.wordLastFill = [];
+    this.activeInterludeAnchor = null;
+    this.interludeEl = null;
     this.container.innerHTML = "";
 
     if (!this.lines.length) {
@@ -226,6 +233,34 @@ export class LyricsEngine {
     });
 
     this.container.appendChild(frag);
+    if (this.synced && this.lines.length) {
+      const dots = document.createElement("div");
+      dots.className = "lyric-interlude";
+      dots.setAttribute("aria-hidden", "true");
+      dots.innerHTML = "<span></span><span></span><span></span>";
+      this.interludeEl = dots;
+    }
+  }
+
+  _showInterlude(anchorKey, targetEl, position = "after") {
+    if (!this.interludeEl || this.selectionMode) return;
+    if (this.activeInterludeAnchor === anchorKey && this.interludeEl.classList.contains("visible")) return;
+    this.activeInterludeAnchor = anchorKey;
+    if (targetEl) {
+      if (position === "before") targetEl.before(this.interludeEl);
+      else targetEl.after(this.interludeEl);
+    }
+    this.interludeEl.classList.add("visible");
+    if (!this.userScrolling) {
+      this._scrollToLine(this.interludeEl);
+    }
+  }
+
+  _hideInterlude() {
+    this.activeInterludeAnchor = null;
+    if (this.interludeEl) {
+      this.interludeEl.classList.remove("visible");
+    }
   }
 
   _setWordFill(lineIdx, wordIdx, pct) {
@@ -263,11 +298,36 @@ export class LyricsEngine {
       }
     }
 
+    // Instrumental intro check
+    if (nextActive === -1) {
+      const firstLine = this.lines[0];
+      const hasIntro = firstLine && firstLine.start > 1.8 && t >= 0 && t < firstLine.start - 0.28;
+      if (this.activeLineIdx !== -1) {
+        this.lineNodes.forEach((node) => {
+          node.classList.remove("active", "past");
+        });
+        this.wordNodes.forEach((wNodes, idx) => {
+          wNodes.forEach((wn, wIdx) => {
+            this._setWordFill(idx, wIdx, 0);
+            wn.classList.remove("word-active");
+          });
+        });
+        this.activeLineIdx = -1;
+      }
+      if (hasIntro) {
+        this._showInterlude("intro", this.lineNodes[0], "before");
+      } else {
+        this._hideInterlude();
+      }
+      return;
+    }
+
     // Instrumental break check: only update DOM once upon entering the interlude
     if (nextActive >= 0) {
       const curLine = this.lines[nextActive];
       const nextLine = nextActive + 1 < this.lines.length ? this.lines[nextActive + 1] : null;
-      if (t > curLine.end + 0.35 && (!nextLine || t < nextLine.start - 0.15)) {
+      const gapLongEnough = !nextLine || (nextLine.start - curLine.end) >= 2.1;
+      if (gapLongEnough && t > curLine.end + 0.4 && (!nextLine || t < nextLine.start - 0.2)) {
         if (this.activeLineIdx !== -1) {
           this.lineNodes.forEach((node, idx) => {
             node.classList.remove("active");
@@ -281,9 +341,12 @@ export class LyricsEngine {
           });
           this.activeLineIdx = -1;
         }
+        this._showInterlude(`after-${nextActive}`, this.lineNodes[nextActive], "after");
         return;
       }
     }
+
+    this._hideInterlude();
 
     if (nextActive !== this.activeLineIdx) {
       this.activeLineIdx = nextActive;

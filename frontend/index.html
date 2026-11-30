@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=26" />
+  <link rel="stylesheet" href="/css/styles.css?v=27" />
 
   <script type="importmap">
     {
@@ -39,6 +39,7 @@
     <img id="ambient-cover-img" alt="" referrerpolicy="no-referrer" />
   </div>
   <div class="glass-vignette"></div>
+  <div class="ambient-grain" aria-hidden="true"></div>
   <div id="anime-silhouette-layer" class="anime-silhouette-layer hidden" aria-hidden="true">
     <!-- Top-right overhanging Sakura branch silhouette -->
     <svg class="silhouette-branch" viewBox="0 0 360 240" fill="none">
@@ -105,7 +106,12 @@
           </div>
         </div>
         <div id="track-list" class="track-list">
-          <div class="skeleton-loader">Loading YouTube catalog...</div>
+          <div class="skeleton-list" aria-hidden="true">
+            <div class="skeleton-row"><div class="skeleton-thumb"></div><div class="skeleton-lines"><div class="skeleton-line title"></div><div class="skeleton-line sub"></div></div></div>
+            <div class="skeleton-row"><div class="skeleton-thumb"></div><div class="skeleton-lines"><div class="skeleton-line title"></div><div class="skeleton-line sub"></div></div></div>
+            <div class="skeleton-row"><div class="skeleton-thumb"></div><div class="skeleton-lines"><div class="skeleton-line title"></div><div class="skeleton-line sub"></div></div></div>
+            <div class="skeleton-row"><div class="skeleton-thumb"></div><div class="skeleton-lines"><div class="skeleton-line title"></div><div class="skeleton-line sub"></div></div></div>
+          </div>
         </div>
       </div>
 
@@ -256,15 +262,13 @@
             <div id="art-placeholder" class="art-placeholder">
               <span>Search &amp; play any song</span>
             </div>
-            <div class="cover-eq" id="cover-eq">
-              <span></span><span></span><span></span><span></span><span></span>
-            </div>
           </div>
 
           <div class="track-meta-row">
             <div class="track-meta">
               <h1 id="track-title">Select a Track</h1>
               <p id="track-artist">Every song on YouTube, spatialized in 3D</p>
+              <button id="active-fx-chip" class="active-fx-chip hidden" type="button" title="Open Sound Modes &amp; Audio Effects"></button>
             </div>
             <div class="track-meta-btns">
               <button id="fav-btn" class="mini-round-btn" title="Save to Favorites" aria-label="Save to Favorites">
@@ -428,178 +432,195 @@
     <div class="modal-card glass-panel eq-modal-card">
       <div class="modal-header">
         <div>
-          <h3 id="audio-fx-title">Spatial Audio &amp; Visuals</h3>
-          <p class="modal-sub">Sound Modes, Equalizer, Crossfade &amp; Ambient Engine</p>
+          <h3 id="audio-fx-title">Studio Console</h3>
+          <p class="modal-sub">Sound Modes, Equalizer &amp; Spatial Atmosphere</p>
         </div>
-        <button id="audio-fx-close-btn" class="icon-btn" aria-label="Close Audio FX">&times;</button>
+        <button id="audio-fx-close-btn" class="icon-btn" aria-label="Close Studio Console">&times;</button>
       </div>
 
       <p id="fx-yt-notice" class="fx-yt-notice hidden">Playing via YouTube Embed fallback — EQ, Reverb, Lo-Fi &amp; Crossfade apply on direct streams; speed snaps to closest YouTube rate.</p>
 
-      <div class="eq-presets" id="eq-presets">
-        <button data-preset="flat" class="eq-preset-btn active">Flat</button>
-        <button data-preset="bass" class="eq-preset-btn">Spatial Bass</button>
-        <button data-preset="vocal" class="eq-preset-btn">Vocal</button>
-        <button data-preset="electronic" class="eq-preset-btn">Electronic</button>
-        <button data-preset="night" class="eq-preset-btn">Late Night</button>
+      <div class="fx-tab-bar" id="fx-tab-bar" role="tablist" aria-label="Studio Console Sections">
+        <button type="button" role="tab" aria-selected="true" data-fx-tab="sound" class="fx-tab-btn active">Sound Modes</button>
+        <button type="button" role="tab" aria-selected="false" data-fx-tab="eq" class="fx-tab-btn">EQ &amp; Mix</button>
+        <button type="button" role="tab" aria-selected="false" data-fx-tab="atmosphere" class="fx-tab-btn">Atmosphere</button>
       </div>
 
-      <div class="eq-bands" id="eq-bands">
-        <label class="eq-band-row">
-          <span>60 Hz</span>
-          <input type="range" min="-12" max="12" step="1" value="0" data-band="0" />
-          <em id="eq-val-0">0 dB</em>
-        </label>
-        <label class="eq-band-row">
-          <span>230 Hz</span>
-          <input type="range" min="-12" max="12" step="1" value="0" data-band="1" />
-          <em id="eq-val-1">0 dB</em>
-        </label>
-        <label class="eq-band-row">
-          <span>910 Hz</span>
-          <input type="range" min="-12" max="12" step="1" value="0" data-band="2" />
-          <em id="eq-val-2">0 dB</em>
-        </label>
-        <label class="eq-band-row">
-          <span>3.6 kHz</span>
-          <input type="range" min="-12" max="12" step="1" value="0" data-band="3" />
-          <em id="eq-val-3">0 dB</em>
-        </label>
-        <label class="eq-band-row">
-          <span>14 kHz</span>
-          <input type="range" min="-12" max="12" step="1" value="0" data-band="4" />
-          <em id="eq-val-4">0 dB</em>
-        </label>
-      </div>
-
-      <div class="fx-toggles">
-        <label class="fx-toggle-row">
-          <span>Loudness Normalization</span>
-          <input id="eq-normalize-toggle" type="checkbox" checked />
-        </label>
-        <div class="fx-toggle-row">
-          <span>Crossfade</span>
-          <div class="crossfade-pills" id="crossfade-pills">
-            <button data-cf="0" class="cf-btn active">Off</button>
-            <button data-cf="2" class="cf-btn">2s</button>
-            <button data-cf="4" class="cf-btn">4s</button>
+      <div class="fx-tab-pane" data-fx-pane="sound">
+        <div class="fx-toggles fx-toggles-first">
+          <div class="fx-section-title">Sound Presets</div>
+          <div class="eq-presets" id="sound-mode-pills">
+            <button type="button" data-sound-mode="normal" class="sound-mode-btn active">Normal</button>
+            <button type="button" data-sound-mode="slowed" class="sound-mode-btn">Slowed + Reverb</button>
+            <button type="button" data-sound-mode="lofi" class="sound-mode-btn">Lo-Fi</button>
+            <button type="button" data-sound-mode="vaporwave" class="sound-mode-btn">Vaporwave</button>
+            <button type="button" data-sound-mode="nightcore" class="sound-mode-btn">Sped Up</button>
+            <button type="button" data-sound-mode="8d" class="sound-mode-btn">8D Audio</button>
+            <button type="button" data-sound-mode="underwater" class="sound-mode-btn">Underwater</button>
           </div>
-        </div>
-      </div>
 
-      <div class="fx-toggles">
-        <div class="fx-section-title">Sound Modes &amp; Audio Effects</div>
-        <div class="eq-presets" id="sound-mode-pills">
-          <button type="button" data-sound-mode="normal" class="sound-mode-btn active">Normal</button>
-          <button type="button" data-sound-mode="slowed" class="sound-mode-btn">Slowed + Reverb</button>
-          <button type="button" data-sound-mode="lofi" class="sound-mode-btn">Lo-Fi</button>
-          <button type="button" data-sound-mode="vaporwave" class="sound-mode-btn">Vaporwave</button>
-          <button type="button" data-sound-mode="nightcore" class="sound-mode-btn">Sped Up</button>
-          <button type="button" data-sound-mode="8d" class="sound-mode-btn">8D Audio</button>
-          <button type="button" data-sound-mode="underwater" class="sound-mode-btn">Underwater</button>
-        </div>
+          <div class="eq-bands fx-dsp-sliders">
+            <label class="eq-band-row">
+              <span>Speed</span>
+              <input id="fx-speed-slider" type="range" min="0.65" max="1.35" step="0.01" value="1" />
+              <em id="fx-speed-val">1.00&times;</em>
+            </label>
+            <label class="eq-band-row">
+              <span>Reverb</span>
+              <input id="fx-reverb-slider" type="range" min="0" max="100" step="1" value="0" />
+              <em id="fx-reverb-val">0%</em>
+            </label>
+            <label class="eq-band-row">
+              <span>Warmth</span>
+              <input id="fx-warmth-slider" type="range" min="0" max="100" step="1" value="0" />
+              <em id="fx-warmth-val">0%</em>
+            </label>
+          </div>
 
-        <div class="eq-bands fx-dsp-sliders">
-          <label class="eq-band-row">
-            <span>Speed</span>
-            <input id="fx-speed-slider" type="range" min="0.65" max="1.35" step="0.01" value="1" />
-            <em id="fx-speed-val">1.00&times;</em>
+          <label class="fx-toggle-row">
+            <span>Pitch-Lock (Keep Key)</span>
+            <input id="fx-pitchlock-toggle" class="aura-switch" type="checkbox" />
           </label>
-          <label class="eq-band-row">
-            <span>Reverb</span>
-            <input id="fx-reverb-slider" type="range" min="0" max="100" step="1" value="0" />
-            <em id="fx-reverb-val">0%</em>
+          <label class="fx-toggle-row">
+            <span>Vinyl Crackle</span>
+            <input id="fx-crackle-toggle" class="aura-switch" type="checkbox" />
           </label>
-          <label class="eq-band-row">
-            <span>Warmth</span>
-            <input id="fx-warmth-slider" type="range" min="0" max="100" step="1" value="0" />
-            <em id="fx-warmth-val">0%</em>
+          <label class="fx-toggle-row">
+            <span>8D Spatial Orbit</span>
+            <input id="fx-8d-toggle" class="aura-switch" type="checkbox" />
           </label>
         </div>
-
-        <label class="fx-toggle-row">
-          <span>Pitch-Lock (Keep Key)</span>
-          <input id="fx-pitchlock-toggle" type="checkbox" />
-        </label>
-        <label class="fx-toggle-row">
-          <span>Vinyl Crackle</span>
-          <input id="fx-crackle-toggle" type="checkbox" />
-        </label>
-        <label class="fx-toggle-row">
-          <span>8D Spatial Orbit</span>
-          <input id="fx-8d-toggle" type="checkbox" />
-        </label>
       </div>
 
-      <div class="fx-toggles">
-        <div class="fx-section-title">Ambient Vibes &amp; Visuals</div>
-        <div class="fx-toggle-row">
-          <span>UI Theme Skin</span>
-          <div class="crossfade-pills wrap-pills" id="theme-skin-pills">
-            <button data-skin="default" class="skin-btn active">Default</button>
-            <button data-skin="anime" class="skin-btn">Anime UI</button>
-            <button data-skin="pastel" class="skin-btn">Pastel Sky</button>
-            <button data-skin="manga" class="skin-btn">Manga Ink</button>
+      <div class="fx-tab-pane hidden" data-fx-pane="eq">
+        <div class="fx-toggles fx-toggles-first">
+          <div class="fx-section-title">5-Band Equalizer</div>
+          <div class="eq-presets" id="eq-presets">
+            <button data-preset="flat" class="eq-preset-btn active">Flat</button>
+            <button data-preset="bass" class="eq-preset-btn">Spatial Bass</button>
+            <button data-preset="vocal" class="eq-preset-btn">Vocal</button>
+            <button data-preset="electronic" class="eq-preset-btn">Electronic</button>
+            <button data-preset="night" class="eq-preset-btn">Late Night</button>
           </div>
-        </div>
-        <div class="fx-toggle-row">
-          <span>Anime Pastel Sky</span>
-          <div class="crossfade-pills wrap-pills" id="pastel-bg-pills">
-            <button data-pastel="off" class="pastel-btn active">Off</button>
-            <button data-pastel="daydream" class="pastel-btn">Daydream</button>
-            <button data-pastel="peach" class="pastel-btn">Peach</button>
-            <button data-pastel="ghibli" class="pastel-btn">Ghibli</button>
-            <button data-pastel="lavender" class="pastel-btn">Lavender</button>
+
+          <div class="eq-bands" id="eq-bands">
+            <label class="eq-band-row">
+              <span>60 Hz</span>
+              <input type="range" min="-12" max="12" step="1" value="0" data-band="0" />
+              <em id="eq-val-0">0 dB</em>
+            </label>
+            <label class="eq-band-row">
+              <span>230 Hz</span>
+              <input type="range" min="-12" max="12" step="1" value="0" data-band="1" />
+              <em id="eq-val-1">0 dB</em>
+            </label>
+            <label class="eq-band-row">
+              <span>910 Hz</span>
+              <input type="range" min="-12" max="12" step="1" value="0" data-band="2" />
+              <em id="eq-val-2">0 dB</em>
+            </label>
+            <label class="eq-band-row">
+              <span>3.6 kHz</span>
+              <input type="range" min="-12" max="12" step="1" value="0" data-band="3" />
+              <em id="eq-val-3">0 dB</em>
+            </label>
+            <label class="eq-band-row">
+              <span>14 kHz</span>
+              <input type="range" min="-12" max="12" step="1" value="0" data-band="4" />
+              <em id="eq-val-4">0 dB</em>
+            </label>
           </div>
-        </div>
-        <div class="fx-toggle-row">
-          <span>Visual Intensity</span>
-          <div class="crossfade-pills" id="vis-intensity-pills">
-            <button data-intensity="minimal" class="vis-int-btn">Minimal</button>
-            <button data-intensity="balanced" class="vis-int-btn active">Balanced</button>
-            <button data-intensity="vivid" class="vis-int-btn">Vivid</button>
-          </div>
-        </div>
-        <label class="fx-toggle-row">
-          <span>Blurred Album Canvas</span>
-          <input id="vis-backdrop-toggle" type="checkbox" checked />
-        </label>
-        <label class="fx-toggle-row">
-          <span>Anime Silhouettes</span>
-          <input id="vis-silhouette-toggle" type="checkbox" />
-        </label>
-        <label class="fx-toggle-row">
-          <span>Mood Particles</span>
-          <input id="vis-particles-toggle" type="checkbox" checked />
-        </label>
-        <label class="fx-toggle-row">
-          <span>Cover Spectrum Halo</span>
-          <input id="vis-halo-toggle" type="checkbox" checked />
-        </label>
-        <label class="fx-toggle-row">
-          <span>Beat Sync</span>
-          <input id="vis-beatsync-toggle" type="checkbox" checked />
-        </label>
-        <div class="fx-toggle-row" id="beat-intensity-row">
-          <span>Beat Pulse</span>
-          <div class="crossfade-pills" id="beat-intensity-pills">
-            <button type="button" data-beat-int="subtle" class="beat-int-btn">Subtle</button>
-            <button type="button" data-beat-int="balanced" class="beat-int-btn active">Balanced</button>
-            <button type="button" data-beat-int="punchy" class="beat-int-btn">Punchy</button>
-          </div>
-        </div>
-        <div class="fx-toggle-row beat-tempo-row" id="beat-tempo-row">
-          <div class="beat-bpm-meta">
-            <span>Tempo Sync</span>
-            <div class="beat-bpm-readout">
-              <span id="beat-led" class="beat-led" aria-hidden="true"></span>
-              <span id="beat-bpm-val">-- BPM</span>
-              <span id="beat-bpm-source" class="beat-bpm-source">AUTO</span>
+
+          <label class="fx-toggle-row">
+            <span>Loudness Normalization</span>
+            <input id="eq-normalize-toggle" class="aura-switch" type="checkbox" checked />
+          </label>
+          <div class="fx-toggle-row">
+            <span>Crossfade</span>
+            <div class="crossfade-pills" id="crossfade-pills">
+              <button data-cf="0" class="cf-btn active">Off</button>
+              <button data-cf="2" class="cf-btn">2s</button>
+              <button data-cf="4" class="cf-btn">4s</button>
             </div>
           </div>
-          <div class="beat-tap-actions">
-            <button id="beat-tap-btn" type="button" class="beat-tap-btn" title="Tap repeatedly (or press T) to match the beat">Tap</button>
-            <button id="beat-auto-btn" type="button" class="beat-auto-btn hidden" title="Return to automatic BPM detection">Auto</button>
+        </div>
+      </div>
+
+      <div class="fx-tab-pane hidden" data-fx-pane="atmosphere">
+        <div class="fx-toggles fx-toggles-first">
+          <div class="fx-section-title">Theme &amp; Backdrop</div>
+          <div class="fx-toggle-row">
+            <span>UI Theme Skin</span>
+            <div class="crossfade-pills wrap-pills" id="theme-skin-pills">
+              <button data-skin="default" class="skin-btn active">Default</button>
+              <button data-skin="anime" class="skin-btn">Anime UI</button>
+              <button data-skin="pastel" class="skin-btn">Pastel Sky</button>
+              <button data-skin="manga" class="skin-btn">Manga Ink</button>
+            </div>
+          </div>
+          <div class="fx-toggle-row">
+            <span>Anime Pastel Sky</span>
+            <div class="crossfade-pills wrap-pills" id="pastel-bg-pills">
+              <button data-pastel="off" class="pastel-btn active">Off</button>
+              <button data-pastel="daydream" class="pastel-btn">Daydream</button>
+              <button data-pastel="peach" class="pastel-btn">Peach</button>
+              <button data-pastel="ghibli" class="pastel-btn">Ghibli</button>
+              <button data-pastel="lavender" class="pastel-btn">Lavender</button>
+            </div>
+          </div>
+          <div class="fx-toggle-row">
+            <span>Visual Intensity</span>
+            <div class="crossfade-pills" id="vis-intensity-pills">
+              <button data-intensity="minimal" class="vis-int-btn">Minimal</button>
+              <button data-intensity="balanced" class="vis-int-btn active">Balanced</button>
+              <button data-intensity="vivid" class="vis-int-btn">Vivid</button>
+            </div>
+          </div>
+          <label class="fx-toggle-row">
+            <span>Blurred Album Canvas</span>
+            <input id="vis-backdrop-toggle" class="aura-switch" type="checkbox" checked />
+          </label>
+          <label class="fx-toggle-row">
+            <span>Anime Silhouettes</span>
+            <input id="vis-silhouette-toggle" class="aura-switch" type="checkbox" />
+          </label>
+          <label class="fx-toggle-row">
+            <span>Mood Particles</span>
+            <input id="vis-particles-toggle" class="aura-switch" type="checkbox" checked />
+          </label>
+          <label class="fx-toggle-row">
+            <span>Cover Spectrum Halo</span>
+            <input id="vis-halo-toggle" class="aura-switch" type="checkbox" checked />
+          </label>
+        </div>
+
+        <div class="fx-toggles">
+          <div class="fx-section-title">Beat Sync Engine</div>
+          <label class="fx-toggle-row">
+            <span>Beat Sync</span>
+            <input id="vis-beatsync-toggle" class="aura-switch" type="checkbox" checked />
+          </label>
+          <div class="fx-toggle-row" id="beat-intensity-row">
+            <span>Beat Pulse</span>
+            <div class="crossfade-pills" id="beat-intensity-pills">
+              <button type="button" data-beat-int="subtle" class="beat-int-btn">Subtle</button>
+              <button type="button" data-beat-int="balanced" class="beat-int-btn active">Balanced</button>
+              <button type="button" data-beat-int="punchy" class="beat-int-btn">Punchy</button>
+            </div>
+          </div>
+          <div class="fx-toggle-row beat-tempo-row" id="beat-tempo-row">
+            <div class="beat-bpm-meta">
+              <span>Tempo Sync</span>
+              <div class="beat-bpm-readout">
+                <span id="beat-led" class="beat-led" aria-hidden="true"></span>
+                <span id="beat-bpm-val">-- BPM</span>
+                <span id="beat-bpm-source" class="beat-bpm-source">AUTO</span>
+              </div>
+            </div>
+            <div class="beat-tap-actions">
+              <button id="beat-tap-btn" type="button" class="beat-tap-btn" title="Tap repeatedly (or press T) to match the beat">Tap</button>
+              <button id="beat-auto-btn" type="button" class="beat-auto-btn hidden" title="Return to automatic BPM detection">Auto</button>
+            </div>
           </div>
         </div>
       </div>
@@ -704,6 +725,6 @@
   <div id="yt-player-box" style="position:fixed;bottom:0;right:0;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=26"></script>
+  <script type="module" src="/js/app.js?v=27"></script>
 </body>
 </html>
