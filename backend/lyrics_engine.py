@@ -39,8 +39,50 @@ NETEASE_HEADERS = {
     "Referer": "https://music.163.com/",
 }
 
-LINE_LRC_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{2,3}))?\]\s*(.*)")
-ENHANCED_WORD_RE = re.compile(r"<(\d{1,2}):(\d{2})(?:\.(\d{2,3}))?>([^<]+)")
+LINE_LRC_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)")
+MULTI_TS_PREFIX_RE = re.compile(r"^((?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*)+)(.*)$")
+SINGLE_TS_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
+LRC_OFFSET_RE = re.compile(r"^\[offset:\s*([+-]?\d+)\s*\]$", re.IGNORECASE)
+LRC_CREDIT_RE = re.compile(
+    r"^(作词|作曲|制作人?|编曲|混音|母带|出品|监制|策划|producer|lyricist|lyrics|artist|album|"
+    r"composer|arranger|written\s*by|produced\s*by|music(?:\s*by)?|vocals?(?:\s*by)?|"
+    r"singer|starring|label|copyright|by|encoded|offset|ti|ar|al)\s*[:：]",
+    re.IGNORECASE,
+)
+BREAK_SYMBOL_ONLY_RE = re.compile(r"^[♪♫🎵🎶•.\-~\s()\[\]]+$")
+ENHANCED_WORD_RE = re.compile(r"<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]+)")
+
+_VERSION_MODIFIERS = (
+    "slowed",
+    "reverb",
+    "sped up",
+    "nightcore",
+    "8d",
+    "lofi",
+    "lo-fi",
+    "remix",
+    "mashup",
+    "trending",
+    "instrumental",
+    "karaoke",
+    "live",
+    "unplugged",
+    "acoustic",
+    "reprise",
+    "cover",
+    "tribute",
+    "1 hour",
+    "loop",
+)
+
+_JUNK_STUB_TEXTS = {
+    "writing guidelines",
+    "lyrics unavailable",
+    "no lyrics",
+    "coming soon",
+    "instrumental",
+    "music",
+}
 
 _LABEL_PATTERN = (
     r"t[\s-]*series(?:\s+(?:apna\s+punjab|bollywood\s+classics|bhakti\s+sagar|punjabi|india|music))?"
@@ -275,7 +317,7 @@ def _generate_title_candidates(title: str, artist: str = "") -> List[str]:
     cleaned = clean_track_title(title)
     _add(cleaned)
 
-    # Handle "Artist - Song" vs "Song - Movie" separated by spaced dashes
+    # Handle "Artist - Song" vs "Song - Movie" vs "Movie - Song" separated by spaced dashes
     dash_parts = [p.strip() for p in re.split(r"\s+[-–—]\s+", cleaned) if p.strip()]
     if len(dash_parts) >= 2:
         left = dash_parts[0]
@@ -293,9 +335,11 @@ def _generate_title_candidates(title: str, artist: str = "") -> List[str]:
             _add(right)
         else:
             _add(left)
+            _add(right)
 
-    # Strip non-noise parentheticals as secondary fallback (e.g. "Do Gallan (Let's Talk)" -> "Do Gallan")
+    # Strip non-noise parentheticals as secondary fallback (e.g. "Agar Tum Mil Jao (Male Version)" -> "Agar Tum Mil Jao")
     no_parens = re.sub(r"\s*(?:\([^()]*\)|\[[^\[\]]*\])\s*", " ", cleaned).strip()
+    no_parens = re.sub(r"\s{2,}", " ", no_parens).strip(" -–—:,")
     if no_parens and len(no_parens) >= 2:
         _add(no_parens)
 
@@ -303,15 +347,15 @@ def _generate_title_candidates(title: str, artist: str = "") -> List[str]:
     if first_pipe != cleaned and len(first_pipe) <= 72:
         _add(first_pipe)
 
-    return out[:4]
+    return out[:5]
 
 
 def _parse_ts(m: str, s: str, frac: Optional[str]) -> float:
     minutes = int(m)
     seconds = int(s)
     if not frac:
-        return minutes * 60 + seconds
-    return minutes * 60 + seconds + (int(frac) / (1000.0 if len(frac) == 3 else 100.0))
+        return float(minutes * 60 + seconds)
+    return float(minutes * 60 + seconds) + (int(frac) / float(10 ** len(frac)))
 
 
 def _strip_latin_diacritics(text: str) -> str:
@@ -350,6 +394,55 @@ def _tokenize(text: str) -> set:
 # ─────────── strict candidate validation ───────────
 
 
+def _contains_version_token(text: str, token: str) -> bool:
+    escaped = re.escape(token).replace(r"\ ", r"[\s\-]+")
+    return bool(re.search(rf"(?<![a-z0-9]){escaped}(?![a-z0-9])", text))
+
+
+def _version_mismatch_penalty(
+    query_title: str,
+    query_artist: str,
+    cand_title: str,
+    cand_artist: str = "",
+) -> float:
+    """Penalize remix/slowed/live/gender version conflicts not requested by query."""
+    q_norm = _normalize_text(f"{query_title} {query_artist}")
+    c_norm = _normalize_text(f"{cand_title} {cand_artist}")
+    penalty = 0.0
+
+    # Explicit male vs female version guard
+    q_male = _contains_version_token(q_norm, "male")
+    q_female = _contains_version_token(q_norm, "female")
+    c_male = _contains_version_token(c_norm, "male")
+    c_female = _contains_version_token(c_norm, "female")
+    if (q_male and not q_female and c_female and not c_male) or (
+        q_female and not q_male and c_male and not c_female
+    ):
+        penalty += 0.38
+
+    for mod in _VERSION_MODIFIERS:
+        if _contains_version_token(c_norm, mod) and not _contains_version_token(q_norm, mod):
+            penalty += 0.28
+    return min(0.75, penalty)
+
+
+def _is_usable_synced_lines(lines: Optional[List[Dict[str, Any]]]) -> bool:
+    """Reject empty or single-line stub entries like '[00:12.32]Writing guidelines'."""
+    if not lines or len(lines) < 2:
+        return False
+    texts = [
+        _normalize_text(ln.get("text") or "")
+        for ln in lines
+        if isinstance(ln, dict) and (ln.get("text") or "").strip()
+    ]
+    if len(texts) < 2:
+        return False
+    unique_non_empty = {t for t in texts if t}
+    if not unique_non_empty or unique_non_empty.issubset(_JUNK_STUB_TEXTS):
+        return False
+    return True
+
+
 def is_valid_match(
     query_title: str,
     query_artist: str,
@@ -359,6 +452,7 @@ def is_valid_match(
     cand_dur: Optional[int] = None,
     artist_candidates: Optional[List[str]] = None,
     title_candidates: Optional[List[str]] = None,
+    max_dur_diff: Optional[int] = None,
 ) -> Tuple[bool, float]:
     """
     Strictly validate whether a candidate match is genuine.
@@ -437,14 +531,15 @@ def is_valid_match(
         artist_score = 0.5
 
     # 3. Duration matching check (if available)
+    dur_limit = int(max_dur_diff) if max_dur_diff is not None else 60
     dur_score = 1.0
     if query_dur and cand_dur and query_dur > 0 and cand_dur > 0:
         diff = abs(query_dur - cand_dur)
-        if diff > 60:
+        if diff > dur_limit:
             return False, 0.0
-        dur_score = max(0.0, 1.0 - (diff / 60.0))
+        dur_score = max(0.0, 1.0 - (diff / max(float(dur_limit), 1.0)))
 
-    total_score = (best_title_score * 0.50) + (artist_score * 0.35) + (dur_score * 0.15)
+    total_score = (best_title_score * 0.45) + (artist_score * 0.30) + (dur_score * 0.25)
     return True, total_score
 
 
@@ -553,73 +648,111 @@ def parse_lyricsfile_yaml(raw_yaml: str) -> Optional[List[Dict[str, Any]]]:
             parsed_lines.append({
                 "text": text,
                 "start": round(start_s, 3),
-                "end": round(end_s, 3),
+                "end": round(max(end_s, start_s + 0.35), 3),
                 "words": words,
             })
 
+        parsed_lines.sort(key=lambda ln: ln["start"])
         return parsed_lines or None
     except Exception:
         return None
 
 
+def _natural_max_line_duration(text: str) -> float:
+    """Compute realistic maximum vocal phrase span so long solos trigger interludes instead of stretching words."""
+    words = text.split()
+    if not words:
+        return 4.5
+    syllable_sum = sum(_estimate_syllables(w) for w in words)
+    return max(6.5, syllable_sum * 0.62 + 2.0)
+
+
 def parse_lrc(lrc_text: str, track_duration: float = 240.0) -> List[Dict[str, Any]]:
-    """Parse Enhanced LRC (<mm:ss.xx>) or standard LRC ([mm:ss.xx])."""
+    """Parse Enhanced LRC (<mm:ss.xx>) or standard LRC ([mm:ss.xx]) with [offset:] and multi-timestamps."""
     raw_entries: List[Dict[str, Any]] = []
+    offset_ms = 0
 
     for raw in lrc_text.splitlines():
-        match = LINE_LRC_RE.match(raw.strip())
-        if not match:
+        stripped = raw.strip()
+        if not stripped:
             continue
-        start = _parse_ts(match.group(1), match.group(2), match.group(3))
-        body = match.group(4).strip()
-        if not body:
+        off_m = LRC_OFFSET_RE.match(stripped)
+        if off_m:
+            offset_ms += int(off_m.group(1))
             continue
-        # Skip metadata header lines in LRC (e.g. [00:00.00] Producer: / Lyricist: / 作词 : )
-        if start < 3.0 and re.match(
-            r"^(作词|作曲|制作|编曲|混音|母带|producer|lyricist|lyrics|artist|album|composer|arranger|by|encoded|offset|ti|ar|al)\s*[:：]",
-            body,
-            re.I,
-        ):
-            continue
-        raw_entries.append({"start": start, "body": body})
 
-    raw_entries.sort(key=lambda x: x["start"])
+        prefix_m = MULTI_TS_PREFIX_RE.match(stripped)
+        if not prefix_m:
+            continue
+        ts_block = prefix_m.group(1)
+        body = prefix_m.group(2).strip()
+        timestamps = [
+            _parse_ts(tm.group(1), tm.group(2), tm.group(3))
+            for tm in SINGLE_TS_RE.finditer(ts_block)
+        ]
+        if not timestamps:
+            continue
+
+        is_break = (not body) or bool(BREAK_SYMBOL_ONLY_RE.fullmatch(body))
+        for start in timestamps:
+            if not is_break and start < 25.0 and LRC_CREDIT_RE.match(body):
+                continue
+            raw_entries.append({"start": start, "body": "" if is_break else body, "is_break": is_break})
+
+    offset_sec = offset_ms / 1000.0
+    if offset_sec != 0.0:
+        for entry in raw_entries:
+            entry["start"] = max(0.0, round(entry["start"] - offset_sec, 3))
+
+    raw_entries.sort(key=lambda x: (x["start"], 0 if x["is_break"] else 1))
     lines: List[Dict[str, Any]] = []
 
     for idx, entry in enumerate(raw_entries):
+        if entry["is_break"]:
+            continue
         start = entry["start"]
-        next_start = raw_entries[idx + 1]["start"] if idx + 1 < len(raw_entries) else max(track_duration, start + 4.5)
-        end = max(start + 0.5, next_start)
-        body = entry["body"]
+        boundary_next = max(track_duration, start + 4.5)
+        for nxt in raw_entries[idx + 1:]:
+            if nxt["is_break"] or nxt["start"] > start + 0.05:
+                boundary_next = nxt["start"]
+                break
 
-        # Check for Enhanced LRC inline word timestamps.
+        body = entry["body"]
         enh_matches = list(ENHANCED_WORD_RE.finditer(body))
         if enh_matches:
+            end = max(start + 0.5, boundary_next)
             words = []
             clean_tokens = []
             for w_idx, m in enumerate(enh_matches):
-                ws = _parse_ts(m.group(1), m.group(2), m.group(3))
+                ws = max(0.0, _parse_ts(m.group(1), m.group(2), m.group(3)) - offset_sec)
                 wt = m.group(4).strip()
                 if not wt:
                     continue
                 if w_idx + 1 < len(enh_matches):
                     nm = enh_matches[w_idx + 1]
-                    we = _parse_ts(nm.group(1), nm.group(2), nm.group(3))
+                    we = max(0.0, _parse_ts(nm.group(1), nm.group(2), nm.group(3)) - offset_sec)
                 else:
                     we = min(end, ws + 0.8)
                 words.append({"text": wt, "start": round(ws, 3), "end": round(max(we, ws + 0.12), 3)})
                 clean_tokens.append(wt)
-            lines.append({
-                "text": " ".join(clean_tokens),
-                "start": round(start, 3),
-                "end": round(end, 3),
-                "words": words,
-            })
+            if clean_tokens:
+                lines.append({
+                    "text": " ".join(clean_tokens),
+                    "start": round(start, 3),
+                    "end": round(max(end, words[-1]["end"]), 3),
+                    "words": words,
+                })
         else:
+            raw_end = max(start + 0.5, boundary_next)
+            max_sing = _natural_max_line_duration(body)
+            if raw_end - start > max_sing + 3.0:
+                end = round(start + max_sing, 3)
+            else:
+                end = round(raw_end, 3)
             lines.append({
                 "text": body,
                 "start": round(start, 3),
-                "end": round(end, 3),
+                "end": end,
                 "words": _interpolate_words(body, start, end),
             })
 
@@ -687,12 +820,16 @@ def _fetch_ytmusic_lyrics_sync(
         except Exception:
             pass
 
-    # 2. Try searching YouTube Music with cleaned title and alternate artist splits
-    clean_title = clean_track_title(title)
+    # 2. Try searching YouTube Music with cleaned title variants and alternate artist splits
+    t_variants = _generate_title_candidates(title, artist)[:2] or [clean_track_title(title)]
     artist_splits = _split_artist_candidates(artist, title)
-    queries = [f"{clean_title} {a}".strip() for a in artist_splits[:2]] or [clean_title]
+    queries = []
+    for tv in t_variants:
+        if artist_splits:
+            queries.append(f"{tv} {artist_splits[0]}".strip())
+        queries.append(tv)
 
-    for q in queries:
+    for q in list(dict.fromkeys(q for q in queries if q))[:3]:
         if not q:
             continue
         try:
@@ -732,7 +869,7 @@ async def _lrclib_exact(
             "https://lrclib.net/api/get",
             params=params,
             headers=LRCLIB_HEADERS,
-            timeout=6.0,
+            timeout=8.5,
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -741,6 +878,60 @@ async def _lrclib_exact(
     except Exception:
         pass
     return None
+
+
+def _lyrics_dur_limit(duration: Optional[int]) -> Optional[int]:
+    if not duration or duration <= 0:
+        return None
+    return max(22, min(42, round(duration * 0.16)))
+
+
+def _score_synced_candidate(
+    *,
+    query_title: str,
+    query_artist: str,
+    cand_title: str,
+    cand_artist: str,
+    query_dur: Optional[int],
+    cand_dur: Optional[int],
+    parsed: Dict[str, Any],
+    base_score: float,
+) -> float:
+    """Rank synced lyric candidates by duration precision, version parity, richness, and word sync."""
+    score = float(base_score)
+
+    if query_dur and cand_dur and query_dur > 0 and cand_dur > 0:
+        diff = abs(query_dur - cand_dur)
+        if diff <= 3:
+            score += 0.25
+        elif diff <= 8:
+            score += 0.16
+        elif diff <= 15:
+            score += 0.06
+        else:
+            score -= min(0.35, (diff - 12) / 50.0)
+
+    lines = parsed.get("lines") or []
+    if query_dur and query_dur > 0 and lines and lines[-1].get("start", 0) > query_dur + 8:
+        score -= 0.45
+
+    score -= _version_mismatch_penalty(query_title, query_artist, cand_title, cand_artist)
+
+    if any(re.search(r"(?:\.\.\.\s*\(\d+\)|\(\s*[x×]\s*\d+\s*\))", ln.get("text", ""), re.I) for ln in lines):
+        score -= 0.16
+
+    n_lines = len(lines)
+    if n_lines >= 10:
+        score += 0.10
+    elif n_lines >= 4:
+        score += 0.04
+    elif query_dur and query_dur >= 60 and n_lines < 4:
+        score -= 0.22
+
+    if parsed.get("word_native"):
+        score += 0.05
+
+    return score
 
 
 async def _lrclib_search(
@@ -752,25 +943,27 @@ async def _lrclib_search(
     artist_candidates: Optional[List[str]] = None,
     title_candidates: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """LRCLIB /api/search — fuzzy text search with strict candidate filtering."""
+    """LRCLIB /api/search — fuzzy text search with strict duration, version & quality scoring."""
     if not query:
         return None
+    dur_limit = _lyrics_dur_limit(duration)
     try:
         resp = await client.get(
             "https://lrclib.net/api/search",
             params={"q": query},
             headers=LRCLIB_HEADERS,
-            timeout=6.0,
+            timeout=8.5,
         )
         if resp.status_code == 200:
             candidates = resp.json()
             if isinstance(candidates, list) and candidates:
-                valid_scored = []
+                synced_scored = []
+                plain_scored = []
                 for c in candidates:
                     c_title = c.get("trackName") or ""
                     c_artist = c.get("artistName") or ""
                     c_dur = int(c.get("duration") or 0)
-                    valid, score = is_valid_match(
+                    valid, base_score = is_valid_match(
                         query_title=query_title,
                         query_artist=query_artist,
                         cand_title=c_title,
@@ -779,24 +972,144 @@ async def _lrclib_search(
                         cand_dur=c_dur,
                         artist_candidates=artist_candidates,
                         title_candidates=title_candidates,
+                        max_dur_diff=dur_limit,
                     )
                     if not valid:
                         continue
-                    # Strongly prefer native word-sync and synced LRC over plain lyrics
-                    if c.get("hasWordSync"):
-                        score += 0.35
-                    elif c.get("syncedLyrics"):
-                        score += 0.25
-                    valid_scored.append((score, c))
+                    parsed = _extract_lrclib_synced(c, duration)
+                    if parsed:
+                        s_score = _score_synced_candidate(
+                            query_title=query_title,
+                            query_artist=query_artist,
+                            cand_title=c_title,
+                            cand_artist=c_artist,
+                            query_dur=duration,
+                            cand_dur=c_dur,
+                            parsed=parsed,
+                            base_score=base_score,
+                        )
+                        synced_scored.append((s_score, c))
+                    elif c.get("plainLyrics"):
+                        p_score = base_score - _version_mismatch_penalty(
+                            query_title, query_artist, c_title, c_artist
+                        )
+                        plain_scored.append((p_score, c))
 
-                if valid_scored:
-                    valid_scored.sort(key=lambda x: x[0], reverse=True)
-                    best = valid_scored[0][1]
-                    if best.get("syncedLyrics") or best.get("hasWordSync") or best.get("plainLyrics"):
-                        return best
+                if synced_scored:
+                    synced_scored.sort(key=lambda x: x[0], reverse=True)
+                    return synced_scored[0][1]
+                if plain_scored:
+                    plain_scored.sort(key=lambda x: x[0], reverse=True)
+                    return plain_scored[0][1]
     except Exception:
         pass
     return None
+
+
+async def _netease_search_scored(
+    client: httpx.AsyncClient,
+    title: str,
+    artist: str,
+    duration: Optional[int] = None,
+    artist_candidates: Optional[List[str]] = None,
+    title_candidates: Optional[List[str]] = None,
+) -> Tuple[Optional[str], Optional[str], float, Optional[Dict[str, Any]]]:
+    """
+    Search NetEase CloudMusic for synced LRC and plain lyrics.
+    Scores candidates by title/artist/duration closeness before fetching LRC.
+    Returns (synced_lrc, plain_lyrics, quality_score, cand_meta).
+    """
+    t_list = title_candidates or _generate_title_candidates(title, artist)
+    clean_t = t_list[0] if t_list else clean_track_title(title)
+    a_splits = artist_candidates if artist_candidates is not None else _split_artist_candidates(artist, title)
+    clean_a = a_splits[0] if a_splits else _clean_artist(artist)
+    dur_limit = _lyrics_dur_limit(duration)
+
+    queries = []
+    for t_var in t_list[:2]:
+        if clean_a:
+            queries.append(f"{t_var} {clean_a}".strip())
+        if len(a_splits) > 1:
+            queries.append(f"{t_var} {a_splits[1]}".strip())
+        queries.append(t_var.strip())
+
+    dedup_queries = list(dict.fromkeys(q for q in queries if q))[:5]
+    best_plain: Optional[str] = None
+    best_synced: Optional[Tuple[str, float, Dict[str, Any]]] = None
+
+    for q in dedup_queries:
+        try:
+            url = "https://music.163.com/api/cloudsearch/pc"
+            params = {"s": q, "type": "1", "offset": "0", "limit": "8"}
+            resp = await client.get(url, params=params, headers=NETEASE_HEADERS, timeout=5.0)
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            songs = data.get("result", {}).get("songs", [])
+            scored_songs = []
+            for s in songs:
+                cand_title = s.get("name") or ""
+                cand_artists = [a.get("name") or "" for a in s.get("ar", [])]
+                cand_artist = ", ".join(cand_artists)
+                cand_dur = int((s.get("dt") or 0) / 1000)
+
+                valid, base_score = is_valid_match(
+                    query_title=title,
+                    query_artist=artist,
+                    cand_title=cand_title,
+                    cand_artist=cand_artist,
+                    query_dur=duration,
+                    cand_dur=cand_dur or None,
+                    artist_candidates=a_splits,
+                    title_candidates=t_list,
+                    max_dur_diff=dur_limit,
+                )
+                if not valid or not s.get("id"):
+                    continue
+                rank = base_score - _version_mismatch_penalty(title, artist, cand_title, cand_artist)
+                if duration and cand_dur and abs(duration - cand_dur) <= 6:
+                    rank += 0.22
+                elif duration and cand_dur and abs(duration - cand_dur) <= 15:
+                    rank += 0.10
+                scored_songs.append((rank, base_score, s, cand_title, cand_artist, cand_dur))
+
+            scored_songs.sort(key=lambda x: x[0], reverse=True)
+            for _, base_score, s, cand_title, cand_artist, cand_dur in scored_songs[:3]:
+                sid = s["id"]
+                l_url = "https://music.163.com/api/song/lyric"
+                l_params = {"id": str(sid), "lv": "1", "kv": "1", "tv": "-1"}
+                l_resp = await client.get(l_url, params=l_params, headers=NETEASE_HEADERS, timeout=5.0)
+                if l_resp.status_code != 200:
+                    continue
+                ldata = l_resp.json()
+                lrc = ldata.get("lrc", {}).get("lyric", "")
+                if lrc and "[" in lrc and SINGLE_TS_RE.search(lrc):
+                    l_lines = parse_lrc(lrc, float(duration or cand_dur or 240))
+                    if _is_usable_synced_lines(l_lines):
+                        parsed_meta = {"lines": l_lines, "word_native": False}
+                        full_score = _score_synced_candidate(
+                            query_title=title,
+                            query_artist=artist,
+                            cand_title=cand_title,
+                            cand_artist=cand_artist,
+                            query_dur=duration,
+                            cand_dur=cand_dur or None,
+                            parsed=parsed_meta,
+                            base_score=base_score,
+                        )
+                        meta = {"title": cand_title, "artist": cand_artist, "duration": cand_dur}
+                        if best_synced is None or full_score > best_synced[1]:
+                            best_synced = (lrc, full_score, meta)
+                        if duration and cand_dur and abs(duration - cand_dur) <= 6 and full_score >= 0.9:
+                            return lrc, None, full_score, meta
+                elif lrc and not best_plain:
+                    best_plain = lrc
+        except Exception:
+            continue
+
+    if best_synced is not None:
+        return best_synced[0], None, best_synced[1], best_synced[2]
+    return None, best_plain, 0.0, None
 
 
 async def _netease_search(
@@ -807,69 +1120,16 @@ async def _netease_search(
     artist_candidates: Optional[List[str]] = None,
     title_candidates: Optional[List[str]] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """
-    Search NetEase CloudMusic for synced LRC and plain lyrics.
-    Strictly verifies candidate title and artist before accepting any lyric.
-    Returns (synced_lrc, plain_lyrics).
-    """
-    clean_t = clean_track_title(title)
-    a_splits = artist_candidates if artist_candidates is not None else _split_artist_candidates(artist, title)
-    clean_a = a_splits[0] if a_splits else _clean_artist(artist)
-
-    queries = []
-    if clean_a:
-        queries.append(f"{clean_t} {clean_a}".strip())
-    if len(a_splits) > 1:
-        queries.append(f"{clean_t} {a_splits[1]}".strip())
-    queries.append(clean_t.strip())
-
-    # Deduplicate queries preserving order
-    dedup_queries = list(dict.fromkeys(q for q in queries if q))
-
-    for q in dedup_queries:
-        try:
-            url = "https://music.163.com/api/cloudsearch/pc"
-            params = {"s": q, "type": "1", "offset": "0", "limit": "6"}
-            resp = await client.get(url, params=params, headers=NETEASE_HEADERS, timeout=5.0)
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            songs = data.get("result", {}).get("songs", [])
-            for s in songs:
-                cand_title = s.get("name") or ""
-                cand_artists = [a.get("name") or "" for a in s.get("ar", [])]
-                cand_artist = ", ".join(cand_artists)
-                cand_dur = int((s.get("dt") or 0) / 1000)
-
-                valid, _ = is_valid_match(
-                    query_title=title,
-                    query_artist=artist,
-                    cand_title=cand_title,
-                    cand_artist=cand_artist,
-                    query_dur=duration,
-                    cand_dur=cand_dur or None,
-                    artist_candidates=a_splits,
-                    title_candidates=title_candidates,
-                )
-                if not valid:
-                    continue
-
-                sid = s.get("id")
-                if not sid:
-                    continue
-                l_url = "https://music.163.com/api/song/lyric"
-                l_params = {"id": str(sid), "lv": "1", "kv": "1", "tv": "-1"}
-                l_resp = await client.get(l_url, params=l_params, headers=NETEASE_HEADERS, timeout=5.0)
-                if l_resp.status_code == 200:
-                    ldata = l_resp.json()
-                    lrc = ldata.get("lrc", {}).get("lyric", "")
-                    if lrc and "[" in lrc and re.search(r"\[\d{1,2}:\d{2}", lrc):
-                        return lrc, None
-                    if lrc and not ("[" in lrc):
-                        return None, lrc
-        except Exception:
-            continue
-    return None, None
+    """Backwards-compatible wrapper returning (synced_lrc, plain_lyrics)."""
+    lrc, plain, _, _ = await _netease_search_scored(
+        client,
+        title,
+        artist,
+        duration,
+        artist_candidates=artist_candidates,
+        title_candidates=title_candidates,
+    )
+    return lrc, plain
 
 
 async def _lyrics_ovh_fallback(
@@ -910,7 +1170,7 @@ def _extract_lrclib_synced(rec: Optional[Dict[str, Any]], duration: Optional[int
         return None
     if rec.get("hasWordSync") and rec.get("lyricsfile"):
         y_lines = parse_lyricsfile_yaml(rec["lyricsfile"])
-        if y_lines:
+        if _is_usable_synced_lines(y_lines):
             plain = rec.get("plainLyrics") or ""
             return _attach_script_meta({
                 "synced": True,
@@ -921,7 +1181,7 @@ def _extract_lrclib_synced(rec: Optional[Dict[str, Any]], duration: Optional[int
             })
     if rec.get("syncedLyrics"):
         l_lines = parse_lrc(rec["syncedLyrics"], float(duration or 240))
-        if l_lines:
+        if _is_usable_synced_lines(l_lines):
             is_native = "<" in rec["syncedLyrics"] and ">" in rec["syncedLyrics"]
             plain = rec.get("plainLyrics") or ""
             return _attach_script_meta({
@@ -943,18 +1203,7 @@ async def fetch_synced_lyrics(
 ) -> Dict[str, Any]:
     """
     Multi-source lyrics engine with label-aware sanitization, alternate artist retries,
-    strict candidate validation, and caching.
-
-    Pipeline:
-      1. Primary LRCLIB exact match (/api/get) with cleaned title & primary artist.
-      2. Concurrent LRCLIB retries across alternate artist splits, cleaned title variants,
-         and duration-free /api/get (bypasses music video intro/outro duration drift),
-         plus strictly verified LRCLIB /api/search and NetEase CloudSearch.
-      3. Return verified synced LRC immediately with Indic script detection.
-      4. Fallback for plain text:
-         - YouTube Music native official lyrics (via video_id or search)
-         - LRCLIB / NetEase / lyrics.ovh plain text
-         Delivered with synced: False in clean Plain Lyrics Mode (no fake auto-pacing).
+    strict candidate validation, duration/version ranking, and caching.
     """
     title_candidates = _generate_title_candidates(title, artist)
     clean_title = title_candidates[0] if title_candidates else clean_track_title(title)
@@ -962,6 +1211,7 @@ async def fetch_synced_lyrics(
     title_hints = _extract_title_artist_hints(title) if not artist_splits else []
     query_artists = artist_splits or title_hints
     primary_artist = query_artists[0] if query_artists else ""
+    dur_limit = _lyrics_dur_limit(duration)
 
     cache_key = (video_id or "", clean_title.lower(), primary_artist.lower(), int(duration or 0))
     cached = LYRICS_CACHE.get(cache_key)
@@ -969,19 +1219,38 @@ async def fetch_synced_lyrics(
         return cached
 
     collected_plain: str = ""
+    primary_rec: Optional[Dict[str, Any]] = None
 
     # ── 1. Fast Primary LRCLIB exact match (single fast-path request when possible) ──
     if primary_artist:
         primary_rec = await _lrclib_exact(client, clean_title, primary_artist, duration)
         if isinstance(primary_rec, dict):
             parsed = _extract_lrclib_synced(primary_rec, duration)
-            if parsed:
-                LYRICS_CACHE.set(cache_key, parsed)
-                return parsed
+            c_title = primary_rec.get("trackName") or clean_title
+            c_artist = primary_rec.get("artistName") or primary_artist
+            c_dur = int(primary_rec.get("duration") or 0)
+            dur_ok = (not duration or not c_dur or abs(duration - c_dur) <= 18)
+            ver_ok = _version_mismatch_penalty(title, artist, c_title, c_artist) == 0.0
+            end_ok = (
+                not duration
+                or duration <= 0
+                or not parsed
+                or parsed["lines"][-1].get("start", 0) <= duration + 8
+            )
+            no_shorthand = (
+                not parsed
+                or not any(re.search(r"(?:\.\.\.\s*\(\d+\)|\(\s*[x×]\s*\d+\s*\))", ln.get("text", ""), re.I) for ln in parsed["lines"])
+            )
+            rich_ok = (not duration or duration < 60 or len(parsed["lines"]) >= 4) if parsed else False
+            if parsed and dur_ok and ver_ok and end_ok and no_shorthand and (rich_ok or len(parsed["lines"]) >= 2):
+                # Allow 2-line fast path only when rich enough or mock metadata without duration
+                if len(parsed["lines"]) >= 4 or c_dur == 0:
+                    LYRICS_CACHE.set(cache_key, parsed)
+                    return parsed
             if primary_rec.get("plainLyrics"):
                 collected_plain = primary_rec["plainLyrics"].strip()
 
-    # ── 2. Retry LRCLIB with alternate artist splits, title variants & duration-free exact + concurrent search ──
+    # ── 2. Retry LRCLIB across alternate title/artist splits & duration-free exact + concurrent search ──
     retry_tasks: List[Any] = []
     exact_seen = {(clean_title.lower(), primary_artist.lower(), bool(duration and duration > 0))}
 
@@ -994,44 +1263,48 @@ async def fetch_synced_lyrics(
         exact_seen.add(sig)
         retry_tasks.append(_lrclib_exact(client, t_q, a_q, dur_q))
 
-    # Alternate artist splits (e.g. composer-first "Pritam, Arijit Singh" -> "Arijit Singh")
-    for alt_a in query_artists[1:5]:
+    # Alternate artist splits paired with clean title
+    for alt_a in query_artists[1:3]:
         _queue_exact(clean_title, alt_a, duration)
 
-    # Alternate title variants (e.g. "Apna Bana Le - Bhediya" -> "Apna Bana Le", raw title)
-    for alt_t in title_candidates[1:3]:
-        if primary_artist:
-            _queue_exact(alt_t, primary_artist, duration)
+    # Stripped/alternate title variants paired across primary & alternate artists (e.g. "(Male Version)" -> base title + singer)
+    for alt_t in title_candidates[1:2]:
+        for a_q in query_artists[:3]:
+            _queue_exact(alt_t, a_q, duration)
 
-    # Retry LRCLIB exact WITHOUT duration constraint (MV intro/outro often offsets YouTube duration by 5-25s)
-    if duration and duration > 0:
-        for a_q in query_artists[:4]:
-            _queue_exact(clean_title, a_q, None)
+    # Duration-free exact retries (handles MV intro/outro duration differences)
+    if duration and duration > 0 and primary_artist:
+        for t_q in title_candidates[:2]:
+            _queue_exact(t_q, primary_artist, None)
 
-    # Concurrent LRCLIB fuzzy searches across title variants & alternate artists
+    # Concurrent LRCLIB fuzzy searches guaranteeing stripped title variants aren't truncated
     search_queries: List[str] = []
-    for a_q in query_artists[:3]:
-        search_queries.append(f"{clean_title} {a_q}".strip())
-    for t_q in title_candidates[:2]:
-        search_queries.append(t_q)
+    alt_t = title_candidates[1] if len(title_candidates) > 1 else ""
+    if alt_t:
+        for a_q in query_artists[:3]:
+            search_queries.append(f"{alt_t} {a_q}".strip())
+        search_queries.append(alt_t)
+    if primary_artist:
+        search_queries.append(f"{clean_title} {primary_artist}".strip())
+    search_queries.append(clean_title)
 
     dedup_search_q = list(dict.fromkeys(q for q in search_queries if q))
     search_tasks = [
         _lrclib_search(
             client,
             sq,
-            clean_title,
+            title,
             primary_artist or artist,
             duration,
             artist_candidates=artist_splits,
             title_candidates=title_candidates,
         )
-        for sq in dedup_search_q[:4]
+        for sq in dedup_search_q[:5]
     ]
 
-    netease_task = _netease_search(
+    netease_task = _netease_search_scored(
         client,
-        clean_title,
+        title,
         primary_artist or artist,
         duration,
         artist_candidates=artist_splits,
@@ -1044,47 +1317,84 @@ async def fetch_synced_lyrics(
     search_results = all_phase2[n_exact:-1]
     netease_res = all_phase2[-1]
 
-    # Prefer synced LRCLIB exact retries first (verify duration if duration-free hit returns)
+    synced_candidates: List[Tuple[float, Dict[str, Any]]] = []
+
+    def _consider_lrclib_rec(rec: Any, from_search: bool = False) -> None:
+        nonlocal collected_plain
+        if not isinstance(rec, dict):
+            return
+        cand_title = rec.get("trackName") or clean_title
+        cand_artist = rec.get("artistName") or primary_artist
+        cand_dur = int(rec.get("duration") or 0)
+        if not from_search and dur_limit is not None and cand_dur and abs(duration - cand_dur) > dur_limit:
+            return
+        parsed = _extract_lrclib_synced(rec, duration)
+        if parsed:
+            valid, base_score = is_valid_match(
+                query_title=title,
+                query_artist=primary_artist or artist,
+                cand_title=cand_title,
+                cand_artist=cand_artist,
+                query_dur=duration,
+                cand_dur=cand_dur or None,
+                artist_candidates=artist_splits,
+                title_candidates=title_candidates,
+                max_dur_diff=dur_limit,
+            )
+            if not valid and not from_search:
+                # Exact /api/get returns verified title+artist from LRCLIB directly
+                base_score = 0.82
+            elif not valid:
+                return
+            score = _score_synced_candidate(
+                query_title=title,
+                query_artist=artist,
+                cand_title=cand_title,
+                cand_artist=cand_artist,
+                query_dur=duration,
+                cand_dur=cand_dur or None,
+                parsed=parsed,
+                base_score=base_score,
+            )
+            synced_candidates.append((score, parsed))
+        elif not collected_plain and rec.get("plainLyrics"):
+            collected_plain = rec["plainLyrics"].strip()
+
+    if isinstance(primary_rec, dict):
+        _consider_lrclib_rec(primary_rec, from_search=False)
+
     for rec in exact_retry_results:
-        if isinstance(rec, dict):
-            # Guard duration-free exact hits against huge duration mismatches (> 60s)
-            cand_dur = int(rec.get("duration") or 0)
-            if duration and cand_dur and abs(duration - cand_dur) > 60:
-                continue
-            parsed = _extract_lrclib_synced(rec, duration)
-            if parsed:
-                LYRICS_CACHE.set(cache_key, parsed)
-                return parsed
-            if not collected_plain and rec.get("plainLyrics"):
-                collected_plain = rec["plainLyrics"].strip()
+        _consider_lrclib_rec(rec, from_search=False)
 
-    # Check strictly validated LRCLIB fuzzy search results
     for rec2 in search_results:
-        if isinstance(rec2, dict):
-            parsed = _extract_lrclib_synced(rec2, duration)
-            if parsed:
-                LYRICS_CACHE.set(cache_key, parsed)
-                return parsed
-            if not collected_plain and rec2.get("plainLyrics"):
-                collected_plain = rec2["plainLyrics"].strip()
+        _consider_lrclib_rec(rec2, from_search=True)
 
-    # Check NetEase synced / plain
-    if isinstance(netease_res, tuple) and len(netease_res) == 2:
-        ne_lrc, ne_plain = netease_res
+    # Include NetEase synced result in unified ranking so close-duration NetEase beats off-duration LRCLIB
+    if isinstance(netease_res, tuple) and len(netease_res) >= 2:
+        ne_lrc = netease_res[0]
+        ne_plain = netease_res[1]
+        ne_score = netease_res[2] if len(netease_res) >= 3 else 0.75
         if ne_lrc:
             l_lines = parse_lrc(ne_lrc, float(duration or 240))
-            if l_lines:
-                res = _attach_script_meta({
+            if _is_usable_synced_lines(l_lines):
+                ne_payload = _attach_script_meta({
                     "synced": True,
                     "word_native": False,
                     "smart_sync": False,
                     "plain_text": collected_plain or "",
                     "lines": l_lines,
                 })
-                LYRICS_CACHE.set(cache_key, res)
-                return res
+                synced_candidates.append((float(ne_score), ne_payload))
         if not collected_plain and ne_plain:
             collected_plain = ne_plain.strip()
+
+    if synced_candidates:
+        synced_candidates.sort(key=lambda x: x[0], reverse=True)
+        winner = synced_candidates[0][1]
+        if collected_plain and not winner.get("plain_text"):
+            winner = {**winner, "plain_text": collected_plain}
+        LYRICS_CACHE.set(cache_key, winner)
+        return winner
 
     # ── 3. YouTube Music Official Lyrics Fallback ──
     if not collected_plain:

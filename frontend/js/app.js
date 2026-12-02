@@ -9,8 +9,8 @@ import {
   mapYoutubeRate,
   normalizeSoundFx,
 } from "./audio-fx.js?v=1";
-import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=19";
-import { buildShuffledQueue, detectExternalMusicUrl, isLocalOrLanHostname, parseClientLrc } from "./lrc-utils.js?v=20";
+import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=20";
+import { buildShuffledQueue, detectExternalMusicUrl, isLocalOrLanHostname, parseClientLrc } from "./lrc-utils.js?v=21";
 import {
   MOOD_EXPLORE_CHIPS,
   buildCommandItems,
@@ -380,9 +380,40 @@ const lyricsEngine = new LyricsEngine(
   }
 );
 
+let ytClockTrackId = "";
+let ytLastSampleTime = 0;
+let ytLastSamplePerfMs = 0;
+const metaFetchedWithDur = new Map();
+
+function resetYtClock(timeSec = 0) {
+  ytClockTrackId = currentTrack?.videoId || "";
+  ytLastSampleTime = Math.max(0, Number(timeSec) || 0);
+  ytLastSamplePerfMs = performance.now();
+}
+
 function getCurrentPlaybackTime() {
   if (isUsingYTPlayer && ytPlayer && typeof ytPlayer.getCurrentTime === "function") {
-    return ytPlayer.getCurrentTime() || 0;
+    const raw = Number(ytPlayer.getCurrentTime()) || 0;
+    const nowMs = performance.now();
+    const st = typeof ytPlayer.getPlayerState === "function" ? ytPlayer.getPlayerState() : 0;
+    const ytPlayingState = window.YT ? YT.PlayerState.PLAYING : 1;
+    const curVid = currentTrack?.videoId || "";
+    if (curVid !== ytClockTrackId || st !== ytPlayingState) {
+      ytClockTrackId = curVid;
+      ytLastSampleTime = raw;
+      ytLastSamplePerfMs = nowMs;
+      return raw;
+    }
+    if (Math.abs(raw - ytLastSampleTime) > 0.02) {
+      ytLastSampleTime = raw;
+      ytLastSamplePerfMs = nowMs;
+      return raw;
+    }
+    const elapsedSec = Math.min(0.45, Math.max(0, (nowMs - ytLastSamplePerfMs) / 1000));
+    const rate = typeof ytPlayer.getPlaybackRate === "function"
+      ? (Number(ytPlayer.getPlaybackRate()) || 1)
+      : getActivePlaybackRate();
+    return ytLastSampleTime + elapsedSec * rate;
   }
   return Number.isFinite(activeDeck.currentTime) ? activeDeck.currentTime : 0;
 }
@@ -401,6 +432,7 @@ function getEffectiveDuration() {
 function seekToSeconds(seconds) {
   const target = Math.max(0, Number(seconds) || 0);
   beatEngine.onSeek();
+  resetYtClock(target);
   if (isUsingYTPlayer && ytPlayer && typeof ytPlayer.seekTo === "function") {
     ytPlayer.seekTo(target, true);
   } else {
@@ -598,6 +630,10 @@ function initYouTubePlayer() {
             setPlayingVisualState(true);
             if (syncBadge.textContent === "SYNCING..." || syncBadge.textContent === "STREAM ERROR") {
               syncBadge.textContent = "PLAYING";
+            }
+            if (typeof ytPlayer.getDuration === "function") {
+              const ytDur = ytPlayer.getDuration();
+              if (ytDur > 0) maybeRefreshMetadataWithDuration(currentTrack, ytDur);
             }
             onPlaybackStateChanged(true);
           } else if (event.data === YT.PlayerState.PAUSED) {
@@ -2280,19 +2316,41 @@ function renderDiscoverList(tracks, rowOptions = {}) {
   });
 }
 
+function maybeRefreshMetadataWithDuration(track, actualDur) {
+  if (!track || !track.videoId || !(actualDur > 0)) return;
+  if (currentTrack?.videoId !== track.videoId) return;
+  if (loadCustomLrc(track.videoId)) return;
+  const roundedDur = Math.round(actualDur);
+  const sentDur = metaFetchedWithDur.get(track.videoId);
+  if (sentDur === undefined) return;
+  if (sentDur === 0 || (sentDur > 0 && Math.abs(sentDur - roundedDur) > 15)) {
+    track.duration = roundedDur;
+    loadTrackMetadata(track);
+  }
+}
+
+let metaRequestSeq = 0;
+
 async function loadTrackMetadata(track) {
+  const mySeq = ++metaRequestSeq;
   const customRaw = loadCustomLrc(track.videoId);
   if (!customRaw) updateScriptToggleUI(null, "original");
+  const reqDur = Math.round(Number(track.duration) || 0);
+  metaFetchedWithDur.set(track.videoId, reqDur);
+  if (metaFetchedWithDur.size > 60) {
+    const oldest = metaFetchedWithDur.keys().next().value;
+    if (oldest) metaFetchedWithDur.delete(oldest);
+  }
   try {
     const params = new URLSearchParams({
       title: track.title,
       artist: track.artist,
-      duration: String(track.duration || 0),
+      duration: String(reqDur),
       thumb: track.thumbnail,
     });
     const res = await fetch(`/api/track/${encodeURIComponent(track.videoId)}/meta?${params}`);
     const meta = await res.json();
-    if (currentTrack?.videoId !== track.videoId) return;
+    if (currentTrack?.videoId !== track.videoId || mySeq !== metaRequestSeq) return;
 
     currentPalette = meta.vibe.colors;
     applyVibe(meta.vibe, false);
@@ -2310,6 +2368,7 @@ async function loadTrackMetadata(track) {
       else if (meta.lyrics.lines?.length) syncBadge.textContent = "PLAIN";
       else syncBadge.textContent = "AUDIO ONLY";
     }
+    syncPiPLyric();
   } catch (err) {
     console.error("Metadata error:", err);
     if (customRaw && currentTrack?.videoId === track.videoId) {
@@ -2317,10 +2376,12 @@ async function loadTrackMetadata(track) {
       const scriptInfo = lyricsEngine.load(parsedCustom, lyricsScriptMode);
       updateScriptToggleUI(scriptInfo, lyricsEngine.scriptMode);
       syncBadge.textContent = parsedCustom.synced ? "CUSTOM LRC" : "CUSTOM";
-    } else {
+    } else if (currentTrack?.videoId === track.videoId) {
+      lyricsEngine.load({ synced: false, lines: [] }, lyricsScriptMode);
       updateScriptToggleUI(null, "original");
       syncBadge.textContent = "AUDIO ONLY";
     }
+    syncPiPLyric();
   }
 }
 
@@ -2377,7 +2438,12 @@ async function playTrack(idx) {
   }
 
   syncBadge.textContent = "SYNCING...";
+  resetYtClock(0);
+  if (!loadCustomLrc(track.videoId)) {
+    lyricsEngine.clear("Loading synced lyrics...");
+  }
   syncPiPWindow();
+  syncPiPLyric();
 
   const canDirectStream = isLocalOrLanHostname(window.location.hostname);
   if (!canDirectStream) {
@@ -2445,6 +2511,10 @@ function triggerCrossfade(nextIdx) {
     beatEngine.resetTrack(loadTrackBpm(nextTrack.videoId));
     silentFftFrames = 0;
     lastBeatState = null;
+    resetYtClock(0);
+    if (!loadCustomLrc(nextTrack.videoId)) {
+      lyricsEngine.clear("Loading synced lyrics...");
+    }
     loadTrackMetadata(nextTrack);
 
     crossfadeCleanupTimer = setTimeout(() => {
@@ -3308,6 +3378,9 @@ nextBtn.addEventListener("click", () => {
   deck.addEventListener("loadedmetadata", () => {
     const fx = normalizeSoundFx(prefs.soundFx);
     applyDeckSpeedAndPitch(deck, fx.speed, fx.pitchLock);
+    if (deck === activeDeck && !isUsingYTPlayer && Number.isFinite(deck.duration) && deck.duration > 0) {
+      maybeRefreshMetadataWithDuration(currentTrack, deck.duration);
+    }
   });
 
   deck.addEventListener("play", () => {

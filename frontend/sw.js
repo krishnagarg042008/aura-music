@@ -1,4 +1,4 @@
-const CACHE_NAME = "aura-music-shell-v14";
+const CACHE_NAME = "aura-music-shell-v15";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",

@@ -130,6 +130,31 @@ export class LyricsEngine {
     return this.scriptInfo;
   }
 
+  clear(message = "") {
+    this.lines = [];
+    this.lineNodes = [];
+    this.wordNodes = [];
+    this.sublineNodes = [];
+    this.wordLastFill = [];
+    this.synced = false;
+    this.wordNative = false;
+    this.activeLineIdx = -1;
+    this.activeInterludeAnchor = null;
+    this.interludeEl = null;
+    this.userScrolling = false;
+    this.scriptInfo = { hasDevanagari: false, hasGurmukhi: false, hasIndic: false, label: "" };
+    this.selectedLineIndices.clear();
+    this.onSelectionChange?.([]);
+    this.container.innerHTML = "";
+    if (message) {
+      const p = document.createElement("p");
+      p.className = "lyrics-empty";
+      p.textContent = message;
+      this.container.appendChild(p);
+    }
+    this.viewport.scrollTop = 0;
+  }
+
   load(lyricsData, preferredScriptMode = this.scriptMode) {
     const rawLines = lyricsData?.lines || [];
     this.synced = Boolean(lyricsData?.synced);
@@ -138,7 +163,7 @@ export class LyricsEngine {
     const validPref = ["original", "roman", "dual"].includes(preferredScriptMode) ? preferredScriptMode : "original";
     this.scriptMode = this.scriptInfo.hasIndic ? validPref : "original";
 
-    this.lines = rawLines.map((line) => {
+    const mapped = rawLines.map((line) => {
       const text = String(line?.text || "");
       const words = Array.isArray(line?.words) ? line.words : [];
       const lineHasIndic = this.scriptInfo.hasIndic && hasIndicScript(text);
@@ -151,6 +176,10 @@ export class LyricsEngine {
           : words,
       };
     });
+    if (this.synced && mapped.length > 1) {
+      mapped.sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
+    }
+    this.lines = mapped;
 
     this.activeLineIdx = -1;
     this.activeInterludeAnchor = null;

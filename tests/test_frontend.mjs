@@ -365,3 +365,23 @@ test("premium-utils scrub preview, sleep countdown, swipe detection, history, an
   assert.equal(matchedCmds[0].payload.videoId, "t1");
   assert.equal(buildCommandItems({ pipSupported: false, query: "floating mini player" }).length, 0);
 });
+
+test("parseClientLrc handles [offset:], compressed timestamps, break boundaries, and solo caps", () => {
+  const raw = [
+    "[offset:+500]",
+    "[00:00.00] Written by : Composer",
+    "[00:10.50][01:00.50] Hook line",
+    "[00:14.50] ",
+    "[00:45.50] Verse two",
+  ].join("\n");
+  const parsed = parseClientLrc(raw, 200);
+  assert.equal(parsed.synced, true);
+  assert.equal(parsed.lines.length, 3);
+  assert.equal(parsed.lines[0].text, "Hook line");
+  assert.equal(parsed.lines[0].start, 10);
+  assert.equal(parsed.lines[0].end, 14);
+  assert.equal(parsed.lines[1].start, 45);
+  assert.ok(parsed.lines[1].end < 60);
+  assert.equal(parsed.lines[2].start, 60);
+  assert.ok(parsed.lines[2].end < 80);
+});
