@@ -402,8 +402,17 @@ export class LyricsEngine {
 
 /**
  * Render a stylized 1080x1350 Lyric Quote Card PNG blob for downloading or sharing.
+ * Supports style presets: "obsidian" | "cream" | "cover".
  */
-export async function renderLyricCardBlob({ lines, title, artist, thumbUrl, colors }) {
+export async function renderLyricCardBlob({
+  lines,
+  title,
+  artist,
+  thumbUrl,
+  colors,
+  style = "obsidian",
+  soundModeLabel = "",
+}) {
   const width = 1080;
   const height = 1350;
   const canvas = document.createElement("canvas");
@@ -415,38 +424,84 @@ export async function renderLyricCardBlob({ lines, title, artist, thumbUrl, colo
     ? colors
     : ["#0f0728", "#ec4899", "#06b6d4"];
 
-  // Ambient gradient backdrop
-  const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, bgBase);
-  grad.addColorStop(0.55, "#0b0d17");
-  grad.addColorStop(1, bgBase);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
+  let artImg = null;
+  if (thumbUrl) {
+    try {
+      artImg = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.crossOrigin = "anonymous";
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = thumbUrl;
+      });
+    } catch {
+      artImg = null;
+    }
+  }
 
-  // Glow orbs
-  const orb1 = ctx.createRadialGradient(220, 260, 10, 220, 260, 520);
-  orb1.addColorStop(0, `${accent1}66`);
-  orb1.addColorStop(1, "transparent");
-  ctx.fillStyle = orb1;
-  ctx.fillRect(0, 0, width, height);
+  const isCream = style === "cream";
+  const isCover = style === "cover";
 
-  const orb2 = ctx.createRadialGradient(880, 1050, 10, 880, 1050, 560);
-  orb2.addColorStop(0, `${accent2}55`);
-  orb2.addColorStop(1, "transparent");
-  ctx.fillStyle = orb2;
-  ctx.fillRect(0, 0, width, height);
+  if (isCream) {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, "#f8f4ec");
+    grad.addColorStop(1, "#ece4d5");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
 
-  // Glass card panel
+    const orb1 = ctx.createRadialGradient(210, 220, 20, 210, 220, 560);
+    orb1.addColorStop(0, `${accent1}22`);
+    orb1.addColorStop(1, "transparent");
+    ctx.fillStyle = orb1;
+    ctx.fillRect(0, 0, width, height);
+  } else if (isCover && artImg) {
+    ctx.save();
+    ctx.filter = "blur(46px) saturate(1.35) brightness(0.56)";
+    ctx.drawImage(artImg, -80, -80, width + 160, height + 160);
+    ctx.restore();
+    const scrim = ctx.createLinearGradient(0, 0, 0, height);
+    scrim.addColorStop(0, "rgba(8, 10, 18, 0.42)");
+    scrim.addColorStop(0.5, "rgba(8, 10, 18, 0.56)");
+    scrim.addColorStop(1, "rgba(8, 10, 18, 0.72)");
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    // Obsidian Glass (default)
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, bgBase);
+    grad.addColorStop(0.55, "#0b0d17");
+    grad.addColorStop(1, bgBase);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    const orb1 = ctx.createRadialGradient(220, 260, 10, 220, 260, 520);
+    orb1.addColorStop(0, `${accent1}66`);
+    orb1.addColorStop(1, "transparent");
+    ctx.fillStyle = orb1;
+    ctx.fillRect(0, 0, width, height);
+
+    const orb2 = ctx.createRadialGradient(880, 1050, 10, 880, 1050, 560);
+    orb2.addColorStop(0, `${accent2}55`);
+    orb2.addColorStop(1, "transparent");
+    ctx.fillStyle = orb2;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Card panel
   const pad = 76;
   const cardW = width - pad * 2;
   const cardH = height - pad * 2;
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(pad, pad, cardW, cardH, 46);
-  ctx.fillStyle = "rgba(14, 17, 29, 0.72)";
+  ctx.fillStyle = isCream
+    ? "rgba(255, 253, 248, 0.86)"
+    : isCover
+      ? "rgba(10, 12, 22, 0.48)"
+      : "rgba(14, 17, 29, 0.72)";
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.strokeStyle = isCream ? "rgba(35, 26, 20, 0.12)" : "rgba(255, 255, 255, 0.18)";
   ctx.stroke();
   ctx.restore();
 
@@ -455,43 +510,40 @@ export async function renderLyricCardBlob({ lines, title, artist, thumbUrl, colo
   const headerY = pad + 64;
   const artSize = 132;
 
-  if (thumbUrl) {
-    try {
-      const img = await new Promise((resolve, reject) => {
-        const el = new Image();
-        el.crossOrigin = "anonymous";
-        el.onload = () => resolve(el);
-        el.onerror = reject;
-        el.src = thumbUrl;
-      });
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(headerX, headerY, artSize, artSize, 24);
-      ctx.clip();
-      ctx.drawImage(img, headerX, headerY, artSize, artSize);
-      ctx.restore();
-    } catch {
-      ctx.fillStyle = accent1;
-      ctx.beginPath();
-      ctx.roundRect(headerX, headerY, artSize, artSize, 24);
-      ctx.fill();
-    }
+  if (artImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(headerX, headerY, artSize, artSize, 24);
+    ctx.clip();
+    ctx.drawImage(artImg, headerX, headerY, artSize, artSize);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = accent1;
+    ctx.beginPath();
+    ctx.roundRect(headerX, headerY, artSize, artSize, 24);
+    ctx.fill();
   }
 
-  ctx.fillStyle = "#ffffff";
+  const primaryText = isCream ? "#1d1815" : "#ffffff";
+  const secondaryText = isCream ? "rgba(29, 24, 21, 0.62)" : "rgba(255,255,255,0.68)";
+  const footerText = isCream ? accent1 : accent2;
+
+  ctx.fillStyle = primaryText;
   ctx.font = "700 36px Inter, system-ui, sans-serif";
   const maxMetaW = cardW - 120 - artSize - 32;
   ctx.fillText(truncateText(ctx, title || "Unknown Track", maxMetaW), headerX + artSize + 30, headerY + 56);
 
-  ctx.fillStyle = "rgba(255,255,255,0.68)";
+  ctx.fillStyle = secondaryText;
   ctx.font = "500 28px Inter, system-ui, sans-serif";
   ctx.fillText(truncateText(ctx, artist || "", maxMetaW), headerX + artSize + 30, headerY + 100);
 
   // Lyric lines wrapped nicely (supports dual-script lines separated by \n)
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = primaryText;
   const quoteLines = [];
   const quoteFontSize = lines.length <= 2 ? 52 : 42;
-  ctx.font = `700 ${quoteFontSize}px "Space Grotesk", Inter, sans-serif`;
+  ctx.font = isCream
+    ? `700 ${quoteFontSize}px "Instrument Serif", Georgia, serif`
+    : `700 ${quoteFontSize}px "Space Grotesk", Inter, sans-serif`;
   const textMaxW = cardW - 128;
 
   for (const raw of lines) {
@@ -517,10 +569,13 @@ export async function renderLyricCardBlob({ lines, title, artist, thumbUrl, colo
     y += lineH;
   }
 
-  // Footer branding
-  ctx.fillStyle = accent2;
-  ctx.font = "700 26px Inter, system-ui, sans-serif";
-  ctx.fillText("✦ AURA SPATIAL MUSIC", headerX, pad + cardH - 56);
+  // Footer branding (+ optional active Sound Mode stamp)
+  ctx.fillStyle = footerText;
+  ctx.font = "700 24px Inter, system-ui, sans-serif";
+  const footerBrand = soundModeLabel
+    ? `✦ AURA SPATIAL · ${soundModeLabel.toUpperCase()}`
+    : "✦ AURA SPATIAL MUSIC";
+  ctx.fillText(footerBrand, headerX, pad + cardH - 56);
 
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }

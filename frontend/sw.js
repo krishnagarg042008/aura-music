@@ -1,4 +1,4 @@
-const CACHE_NAME = "aura-music-shell-v13";
+const CACHE_NAME = "aura-music-shell-v14";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   "/js/lyrics.js",
   "/js/transliterate.js",
   "/js/lrc-utils.js",
+  "/js/premium-utils.js",
 ];
 
 self.addEventListener("install", (event) => {

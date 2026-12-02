@@ -27,6 +27,14 @@ import {
   mapYoutubeRate,
   normalizeSoundFx,
 } from "../frontend/js/audio-fx.js";
+import {
+  MOOD_EXPLORE_CHIPS,
+  buildCommandItems,
+  computeScrubPreview,
+  detectSwipeGesture,
+  formatSleepCountdown,
+  recordPlayEntry,
+} from "../frontend/js/premium-utils.js";
 
 test("parseClientLrc parses standard LRC and skips metadata headers", () => {
   const raw = [
@@ -299,4 +307,61 @@ test("audio-fx presets, warmth curve, reverb mix, and YouTube speed fallback", (
   assert.equal(mapYoutubeRate(0.84), 0.75);
   assert.equal(mapYoutubeRate(0.94), 1);
   assert.equal(mapYoutubeRate(1.22), 1.25);
+});
+
+test("premium-utils scrub preview, sleep countdown, swipe detection, history, and command palette", () => {
+  assert.ok(Array.isArray(MOOD_EXPLORE_CHIPS) && MOOD_EXPLORE_CHIPS.length >= 5);
+  assert.equal(MOOD_EXPLORE_CHIPS[0].id, "all");
+
+  const mid = computeScrubPreview(150, { left: 50, width: 200 }, 180);
+  assert.equal(mid.ratio, 0.5);
+  assert.equal(mid.seconds, 90);
+  assert.equal(mid.pct, 50);
+
+  const clampedLeft = computeScrubPreview(10, { left: 50, width: 200 }, 180);
+  const clampedRight = computeScrubPreview(500, { left: 50, width: 200 }, 180);
+  assert.equal(clampedLeft.seconds, 0);
+  assert.equal(clampedRight.seconds, 180);
+  assert.deepEqual(computeScrubPreview(100, { left: 0, width: 0 }, 120), { ratio: 0, seconds: 0, pct: 0 });
+
+  assert.equal(formatSleepCountdown(0), "0:00");
+  assert.equal(formatSleepCountdown(1500), "0:02");
+  assert.equal(formatSleepCountdown(65000), "1:05");
+  assert.equal(formatSleepCountdown(900000), "15:00");
+
+  assert.equal(detectSwipeGesture(-90, 12, 220), "next");
+  assert.equal(detectSwipeGesture(88, -15, 180), "prev");
+  assert.equal(detectSwipeGesture(-40, 0, 150), null);
+  assert.equal(detectSwipeGesture(-90, 80, 150), null);
+  assert.equal(detectSwipeGesture(-120, 5, 650), null);
+
+  let hist = recordPlayEntry(null, { videoId: "vid1", title: "Night Drive", artist: "Arijit Singh feat. Mithoon" }, 1000);
+  hist = recordPlayEntry(hist, { videoId: "vid2", title: "Starlight", artist: "Arijit Singh" }, 2000);
+  hist = recordPlayEntry(hist, { videoId: "vid1", title: "Night Drive", artist: "Arijit Singh feat. Mithoon" }, 3000);
+  assert.equal(hist.plays.length, 2);
+  assert.equal(hist.plays[0].videoId, "vid1");
+  assert.equal(hist.plays[0].timestamp, 3000);
+  assert.equal(hist.artistCounts["Arijit Singh"], 3);
+
+  const defaultCmds = buildCommandItems({
+    query: "",
+    vibes: [{ id: "synth", label: "Neon Synth" }],
+    soundModes: [{ id: "lofi", label: "Lo-Fi", speed: 0.94 }],
+    pipSupported: true,
+  });
+  assert.ok(defaultCmds.length > 0 && defaultCmds.length <= 14);
+  assert.ok(defaultCmds.some((c) => c.action === "pip"));
+
+  const matchedCmds = buildCommandItems({
+    query: "night synth",
+    tracks: [{ videoId: "t1", title: "Night Synthwave", artist: "Aura" }],
+    playlists: [{ id: "favorites", name: "Favorites", tracks: [] }],
+    vibes: [{ id: "synth", label: "Neon Synth" }],
+    soundModes: [{ id: "lofi", label: "Lo-Fi", speed: 0.94 }],
+    pipSupported: false,
+  });
+  assert.equal(matchedCmds.length, 1);
+  assert.equal(matchedCmds[0].action, "track");
+  assert.equal(matchedCmds[0].payload.videoId, "t1");
+  assert.equal(buildCommandItems({ pipSupported: false, query: "floating mini player" }).length, 0);
 });
