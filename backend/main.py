@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import inspect
 import json
 import os
 import re
@@ -227,7 +228,22 @@ async def lifespan(app: FastAPI):
         store.close()
 
 
-app = FastAPI(title="AURA Music Engine", lifespan=lifespan)
+_fastapi_kwargs: Dict[str, Any] = {
+    "title": "AURA Music Engine",
+    "lifespan": lifespan,
+}
+# FastAPI >= 0.165 native OTel logging calls `_logs.get_logger` with 3 positional args + schema_url,
+# which raises TypeError under serverless runtimes (like Vercel) that wrap/bundle an incompatible OTel Logs API.
+if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+    _fastapi_kwargs["telemetry"] = {
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+        "auto_configure": False,
+    }
+
+app = FastAPI(**_fastapi_kwargs)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_parse_cors_origins(),

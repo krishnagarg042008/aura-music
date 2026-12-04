@@ -166,6 +166,23 @@ class TestApiEndpoints(unittest.TestCase):
         self.assertTrue(limiter.allow("1.2.3.4", "playlist", limit=2, window_sec=60.0))
         self.assertFalse(limiter.allow("1.2.3.4", "playlist", limit=2, window_sec=60.0))
 
+    def test_native_telemetry_disabled_avoids_vercel_otel_get_logger_mismatch(self):
+        class _ForeignLoggerProvider:
+            pass
+
+        def _single_arg_get_logger(name):
+            return None
+
+        with (
+            patch("opentelemetry._logs.get_logger_provider", return_value=_ForeignLoggerProvider()),
+            patch("opentelemetry._logs.get_logger", _single_arg_get_logger),
+        ):
+            res = self.client.get("/health")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["status"], "ok")
+            home = self.client.get("/")
+            self.assertEqual(home.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()
