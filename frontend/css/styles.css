@@ -214,6 +214,37 @@ body[data-beat-sync="true"][data-playing="true"] .ambient-cover-layer img {
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
+.snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 3;
+  pointer-events: none;
+  display: block;
+}
+
+.snow-canvas.hidden {
+  display: none !important;
+}
+
+body[data-winter-snow]:not([data-winter-snow="off"]):not([data-skin="manga"]):not([data-skin="pastel"]) .glass-panel {
+  border-top-color: rgba(224, 242, 254, 0.26);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(224, 242, 254, 0.24),
+    inset 0 0 28px rgba(186, 230, 253, 0.04);
+}
+
+body[data-winter-snow="blizzard"]:not([data-skin="manga"]):not([data-skin="pastel"]) .glass-panel {
+  border-color: rgba(224, 242, 254, 0.22);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(240, 249, 255, 0.34),
+    inset 0 0 38px rgba(186, 230, 253, 0.07);
+}
+
 .desktop-only {
   display: inline-flex !important;
 }
@@ -3908,7 +3939,8 @@ body[data-vibe="melancholy"] .lyric-word.word-active { transform: translateY(1px
 .beat-int-btn,
 .sound-mode-btn,
 .skin-btn,
-.pastel-btn {
+.pastel-btn,
+.snow-btn {
   padding: 6px 11px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -3928,7 +3960,8 @@ body[data-vibe="melancholy"] .lyric-word.word-active { transform: translateY(1px
 .beat-int-btn.active,
 .sound-mode-btn.active,
 .skin-btn.active,
-.pastel-btn.active {
+.pastel-btn.active,
+.snow-btn.active {
   background: #ffffff;
   color: #0a0b14;
   border-color: #ffffff;
@@ -4829,6 +4862,7 @@ body[data-skin="pastel"] .beat-int-btn,
 body[data-skin="pastel"] .sound-mode-btn,
 body[data-skin="pastel"] .skin-btn,
 body[data-skin="pastel"] .pastel-btn,
+body[data-skin="pastel"] .snow-btn,
 body[data-skin="pastel"] .mood-chip {
   background: rgba(35, 22, 56, 0.07);
   border-color: rgba(35, 22, 56, 0.12);
@@ -4844,6 +4878,7 @@ body[data-skin="pastel"] .beat-int-btn.active,
 body[data-skin="pastel"] .sound-mode-btn.active,
 body[data-skin="pastel"] .skin-btn.active,
 body[data-skin="pastel"] .pastel-btn.active,
+body[data-skin="pastel"] .snow-btn.active,
 body[data-skin="pastel"] .mood-chip.active {
   background: #231638;
   border-color: #231638;

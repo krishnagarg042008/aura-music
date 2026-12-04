@@ -1,4 +1,5 @@
 import { VibeScene3D } from "./scene3d.js?v=25";
+import { WinterSnowOverlay, SNOW_MODES, normalizeSnowMode } from "./snow.js?v=1";
 import { BeatEngine } from "./beat-engine.js?v=2";
 import {
   DEFAULT_SOUND_FX,
@@ -18,7 +19,7 @@ import {
   detectSwipeGesture,
   formatSleepCountdown,
   recordPlayEntry,
-} from "./premium-utils.js?v=2";
+} from "./premium-utils.js?v=3";
 import {
   computeLocalHistoryStats,
   formatListenDuration,
@@ -252,6 +253,8 @@ const coverHaloCtx = coverHaloCanvas ? coverHaloCanvas.getContext("2d") : null;
 const visIntensityPills = document.getElementById("vis-intensity-pills");
 const themeSkinPills = document.getElementById("theme-skin-pills");
 const pastelBgPills = document.getElementById("pastel-bg-pills");
+const winterSnowPills = document.getElementById("winter-snow-pills");
+const snowCanvas = document.getElementById("snow-canvas");
 const visBackdropToggle = document.getElementById("vis-backdrop-toggle");
 const visSilhouetteToggle = document.getElementById("vis-silhouette-toggle");
 const animeSilhouetteLayer = document.getElementById("anime-silhouette-layer");
@@ -358,6 +361,7 @@ function loadPrefs() {
     visualIntensity: "balanced",
     themeSkin: "default",
     pastelBg: "off",
+    winterSnow: "gentle",
     animeSilhouette: null,
     albumBackdrop: true,
     particlesEnabled: true,
@@ -444,6 +448,7 @@ let isUsingYTPlayer = false;
 
 // Engines
 const scene3D = new VibeScene3D(document.getElementById("bg-canvas"));
+const snowOverlay = new WinterSnowOverlay(snowCanvas);
 const beatEngine = new BeatEngine();
 const lyricsEngine = new LyricsEngine(
   document.getElementById("lyrics-viewport"),
@@ -1804,6 +1809,10 @@ function syncAudioFxUI() {
   pastelBgPills?.querySelectorAll(".pastel-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.pastel === (prefs.pastelBg || "off"));
   });
+  const activeSnow = normalizeSnowMode(prefs.winterSnow);
+  winterSnowPills?.querySelectorAll(".snow-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.snow === activeSnow);
+  });
   if (visBackdropToggle) visBackdropToggle.checked = prefs.albumBackdrop !== false;
   if (visSilhouetteToggle) {
     const autoSil = prefs.themeSkin === "anime" || prefs.themeSkin === "pastel" || (prefs.pastelBg && prefs.pastelBg !== "off");
@@ -1837,6 +1846,7 @@ function applyVisualPreferences() {
     ? prefs.pastelBg
     : "off";
   const isBrightCanvas = skin !== "pastel" && ["daydream", "peach", "ghibli"].includes(pastelBg);
+  const winterSnow = normalizeSnowMode(prefs.winterSnow);
   const particlesEnabled = prefs.particlesEnabled !== false;
   const albumBackdrop = prefs.albumBackdrop !== false;
   const spectrumHalo = prefs.spectrumHalo !== false;
@@ -1849,7 +1859,13 @@ function applyVisualPreferences() {
   document.body.setAttribute("data-skin", skin);
   document.body.setAttribute("data-pastel-bg", pastelBg);
   document.body.setAttribute("data-bright-bg", String(isBrightCanvas));
+  document.body.setAttribute("data-winter-snow", winterSnow);
   scene3D.setVisualOptions({ intensity, particlesEnabled, skin, pastelBg });
+  snowOverlay.setOptions({
+    mode: winterSnow,
+    intensity,
+    brightMode: skin === "pastel" || isBrightCanvas,
+  });
 
   if (animeSilhouetteLayer) {
     animeSilhouetteLayer.classList.toggle("hidden", !showSilhouette);
@@ -2068,6 +2084,17 @@ pastelBgPills?.addEventListener("click", (e) => {
   savePrefs();
   applyVisualPreferences();
   syncAudioFxUI();
+});
+
+winterSnowPills?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".snow-btn");
+  if (!btn) return;
+  const nextMode = normalizeSnowMode(btn.dataset.snow);
+  prefs.winterSnow = nextMode;
+  savePrefs();
+  applyVisualPreferences();
+  syncAudioFxUI();
+  showToast(`Winter Snow: ${SNOW_MODES[nextMode]?.label || "Gentle"}`);
 });
 
 visSilhouetteToggle?.addEventListener("change", () => {
@@ -3940,6 +3967,25 @@ function executeCommandItem(item) {
     case "sleep-off":
       setSleepTimer("off");
       break;
+    case "snow-toggle": {
+      const curr = normalizeSnowMode(prefs.winterSnow);
+      const next = curr === "off" ? "gentle" : "off";
+      prefs.winterSnow = next;
+      savePrefs();
+      applyVisualPreferences();
+      syncAudioFxUI();
+      showToast(`Winter Snow: ${SNOW_MODES[next].label}`);
+      break;
+    }
+    case "winter-snow": {
+      const next = normalizeSnowMode(item.payload);
+      prefs.winterSnow = next;
+      savePrefs();
+      applyVisualPreferences();
+      syncAudioFxUI();
+      showToast(`Winter Snow: ${SNOW_MODES[next].label}`);
+      break;
+    }
     case "sound-mode": {
       const preset = SOUND_MODE_PRESETS[item.payload];
       if (!preset) break;
@@ -4420,6 +4466,7 @@ function mainLoop(now) {
     const beatPulse = beatState.pulse;
     const downbeat = beatState.downbeat;
     scene3D.updateAudio(bNorm, mNorm, hNorm, beatPulse, downbeat, beatState.phase);
+    snowOverlay.updateAudio(bNorm, hNorm, beatPulse);
     applyBeatCssVars(beatPulse, downbeat, beatState.bpm);
     artContainer.style.setProperty("--bass", smoothBass.toFixed(3));
     artContainer.style.setProperty("--mid", smoothMid.toFixed(3));
@@ -4445,6 +4492,7 @@ function mainLoop(now) {
     smoothBass *= 0.85;
     smoothMid *= 0.85;
     scene3D.updateAudio(0.11, 0.09, 0.06, 0, 0, beatState.phase);
+    snowOverlay.updateAudio(0, 0, 0);
     applyBeatCssVars(0, 0, beatState.bpm);
     artContainer.style.setProperty("--bass", smoothBass.toFixed(3));
     artContainer.style.setProperty("--mid", smoothMid.toFixed(3));

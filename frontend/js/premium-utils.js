@@ -103,6 +103,11 @@ export function buildCommandItems({
     { id: "sleep-15", kind: "Timer", title: "Sleep Timer: 15 Minutes", subtitle: "Fade out automatically", action: "sleep-15" },
     { id: "sleep-30", kind: "Timer", title: "Sleep Timer: 30 Minutes", subtitle: "Fade out automatically", action: "sleep-30" },
     { id: "sleep-off", kind: "Timer", title: "Cancel Sleep Timer", subtitle: "Turn off sleep timer", action: "sleep-off" },
+    { id: "snow-toggle", kind: "Atmosphere", title: "Toggle Winter Snow", subtitle: "Cycle or toggle snowfall overlay", action: "snow-toggle" },
+    { id: "snow-gentle", kind: "Atmosphere", title: "Winter Snow: Gentle", subtitle: "Soft drifting winter snowflakes", action: "winter-snow", payload: "gentle" },
+    { id: "snow-cozy", kind: "Atmosphere", title: "Winter Snow: Cozy", subtitle: "Layered snowfall with crystals & bokeh", action: "winter-snow", payload: "cozy" },
+    { id: "snow-flurry", kind: "Atmosphere", title: "Winter Snow: Flurry", subtitle: "Brisk wind-swept winter snow", action: "winter-snow", payload: "blizzard" },
+    { id: "snow-off", kind: "Atmosphere", title: "Winter Snow: Off", subtitle: "Hide winter snowfall overlay", action: "winter-snow", payload: "off" },
   ];
   if (pipSupported) {
     actions.splice(4, 0, {

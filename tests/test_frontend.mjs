@@ -44,6 +44,13 @@ import {
   mergeGuestAndCloudLibrary,
   mergeHistoryLists,
 } from "../frontend/js/auth-history-utils.js";
+import {
+  SNOW_MODES,
+  computeSnowFlakeCount,
+  createSnowFlake,
+  normalizeSnowMode,
+  stepSnowFlake,
+} from "../frontend/js/snow.js";
 
 test("parseClientLrc parses standard LRC and skips metadata headers", () => {
   const raw = [
@@ -454,4 +461,66 @@ test("auth-history-utils groups history, computes stats, formats duration, and m
     10
   );
   assert.deepEqual(mergedHist.map((x) => x.videoId), ["v1", "v3", "v2"]);
+});
+
+test("winter snow engine normalizes modes, scales density, steps flakes, and exposes command actions", () => {
+  assert.equal(normalizeSnowMode(undefined), "gentle");
+  assert.equal(normalizeSnowMode("COZY"), "cozy");
+  assert.equal(normalizeSnowMode("invalid", "off"), "off");
+  assert.equal(SNOW_MODES.blizzard.label, "Flurry");
+
+  assert.equal(computeSnowFlakeCount(1440, 900, "off", "balanced"), 0);
+  const gentleCount = computeSnowFlakeCount(1440, 900, "gentle", "balanced");
+  const cozyCount = computeSnowFlakeCount(1440, 900, "cozy", "balanced");
+  const flurryCount = computeSnowFlakeCount(1440, 900, "blizzard", "balanced");
+  const minimalCount = computeSnowFlakeCount(1440, 900, "gentle", "minimal");
+  assert.ok(gentleCount > 0 && minimalCount < gentleCount);
+  assert.ok(gentleCount < cozyCount && cozyCount < flurryCount);
+
+  let seqIdx = 0;
+  const crystalSeq = [0.6, 0.2, 0.1, 0.5];
+  const flake = createSnowFlake(
+    1280,
+    720,
+    () => crystalSeq[Math.min(seqIdx++, crystalSeq.length - 1)],
+    true
+  );
+  assert.equal(flake.kind, "crystal");
+  assert.ok(flake.y < 0);
+
+  const bokehFlake = createSnowFlake(1280, 720, () => 0.92, false);
+  assert.equal(bokehFlake.kind, "bokeh");
+
+  const startY = flake.y;
+  const startX = flake.x;
+  flake.gustVx = 40;
+  stepSnowFlake(flake, 0.05, {
+    width: 1280,
+    height: 720,
+    elapsed: 1.0,
+    speedScale: 1.0,
+    wind: 20,
+    swayScale: 1.0,
+    motionScale: 1.0,
+  });
+  assert.ok(flake.y > startY);
+  assert.ok(flake.x > startX);
+  assert.ok(flake.gustVx < 40);
+
+  // Wrapping past bottom edge returns flake cleanly above viewport
+  flake.y = 760;
+  stepSnowFlake(flake, 0.016, {
+    width: 1280,
+    height: 720,
+    elapsed: 1.1,
+    speedScale: 1.0,
+    wind: 0,
+    swayScale: 1.0,
+    motionScale: 1.0,
+  });
+  assert.ok(flake.y < 0);
+
+  const snowCmds = buildCommandItems({ query: "winter snow" });
+  assert.ok(snowCmds.some((c) => c.action === "snow-toggle"));
+  assert.ok(snowCmds.some((c) => c.action === "winter-snow" && c.payload === "blizzard"));
 });

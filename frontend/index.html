@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=29" />
+  <link rel="stylesheet" href="/css/styles.css?v=30" />
 
   <script type="importmap">
     {
@@ -33,7 +33,7 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced">
+<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced" data-winter-snow="gentle">
   <canvas id="bg-canvas"></canvas>
   <div id="ambient-cover-layer" class="ambient-cover-layer" aria-hidden="true">
     <img id="ambient-cover-img" alt="" referrerpolicy="no-referrer" />
@@ -69,6 +69,7 @@
       </g>
     </svg>
   </div>
+  <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
 
   <div id="app" class="app-shell" data-mobile-view="player">
     <aside class="sidebar glass-panel" id="sidebar-panel">
@@ -644,6 +645,15 @@
             </div>
           </div>
           <div class="fx-toggle-row">
+            <span>Winter Snow</span>
+            <div class="crossfade-pills wrap-pills" id="winter-snow-pills">
+              <button type="button" data-snow="off" class="snow-btn">Off</button>
+              <button type="button" data-snow="gentle" class="snow-btn active">Gentle</button>
+              <button type="button" data-snow="cozy" class="snow-btn">Cozy</button>
+              <button type="button" data-snow="blizzard" class="snow-btn">Flurry</button>
+            </div>
+          </div>
+          <div class="fx-toggle-row">
             <span>Visual Intensity</span>
             <div class="crossfade-pills" id="vis-intensity-pills">
               <button data-intensity="minimal" class="vis-int-btn">Minimal</button>
@@ -926,6 +936,6 @@
   <div id="yt-player-box" style="position:fixed;bottom:0;left:-320px;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=30"></script>
+  <script type="module" src="/js/app.js?v=31"></script>
 </body>
 </html>
