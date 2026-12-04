@@ -1922,8 +1922,8 @@ body[data-vibe="melancholy"] .lyric-word.word-active { transform: translateY(1px
 /* ================= PLAYLISTS & SIDEBAR TABS ================= */
 .nav-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.15fr;
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   padding: 4px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.07);
@@ -1935,11 +1935,14 @@ body[data-vibe="melancholy"] .lyric-word.word-active { transform: translateY(1px
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: 0.74rem;
   font-weight: 600;
-  padding: 8px 10px;
+  padding: 8px 4px;
   border-radius: 10px;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: all 0.2s;
 }
 
@@ -4989,4 +4992,438 @@ body[data-skin="pastel"] .app-shell.cinema-mode .lyric-line.active {
     padding: 4px 8px;
     font-size: 0.62rem;
   }
+  .auth-pill {
+    padding: 5px 8px;
+  }
+  .auth-pill-label {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ================= ACCOUNT, GOOGLE AUTH & LISTENING HISTORY ================= */
+.auth-pill {
+  gap: 6px;
+  padding: 5px 10px;
+}
+
+.auth-pill-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.auth-pill-initials {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.62rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.auth-pill-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.auth-sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+
+.history-sync-meta {
+  margin-top: 2px;
+}
+
+.history-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+
+.history-sync-pill.cloud {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+
+.history-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.hist-stat-card {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hist-stat-label {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.hist-stat-card strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-search-box {
+  margin-bottom: 10px;
+}
+
+.history-group-heading {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 8px 4px 4px;
+}
+
+.history-time-tag {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+
+.auth-modal-card {
+  max-width: 420px;
+}
+
+.auth-mode-tabs {
+  margin-bottom: 14px;
+}
+
+.auth-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.google-auth-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #111827;
+  font-weight: 700;
+  font-size: 0.86rem;
+  text-decoration: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.google-auth-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+}
+
+.google-g-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.auth-lan-note {
+  margin-top: 8px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.auth-field label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.auth-field .dialog-input {
+  margin-bottom: 0;
+}
+
+.auth-submit-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.auth-pair-hint {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.device-code-input {
+  text-align: center;
+  letter-spacing: 0.28em;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.auth-error-msg {
+  font-size: 0.76rem;
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.30);
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.profile-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.profile-avatar-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.profile-avatar-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-display-name {
+  font-size: 0.96rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-email {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.profile-provider-badge {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.profile-sync-card,
+.profile-pair-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-sync-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.profile-pair-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.profile-sync-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-sync-status {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.device-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+}
+
+.device-code-value {
+  font-size: 1.32rem;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-2);
+}
+
+.device-code-ttl {
+  font-size: 0.70rem;
+  color: var(--text-muted);
+}
+
+.profile-actions-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.auth-logout-all-link {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  cursor: pointer;
+  align-self: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-logout-all-link:hover {
+  color: #fda4af;
+}
+
+/* Pastel Sky overrides for Account & History */
+body[data-skin="pastel"] .hist-stat-card,
+body[data-skin="pastel"] .profile-hero-card,
+body[data-skin="pastel"] .profile-sync-card,
+body[data-skin="pastel"] .profile-pair-card {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(35, 22, 56, 0.10);
+  color: #231638;
+}
+
+body[data-skin="pastel"] .history-sync-pill {
+  background: rgba(35, 22, 56, 0.08);
+  color: rgba(35, 22, 56, 0.74);
+}
+
+body[data-skin="pastel"] .history-sync-pill.cloud {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+}
+
+body[data-skin="pastel"] .profile-provider-badge {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+}
+
+body[data-skin="pastel"] .device-code-box {
+  background: rgba(35, 22, 56, 0.06);
+  border-color: rgba(35, 22, 56, 0.22);
+}
+
+body[data-skin="pastel"] .device-code-value {
+  color: #7c3aed;
+}
+
+body[data-skin="pastel"] .auth-error-msg {
+  color: #be123c;
+  background: rgba(244, 63, 94, 0.12);
+}
+
+body[data-skin="pastel"] .auth-lan-note {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.16);
 }

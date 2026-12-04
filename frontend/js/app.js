@@ -18,7 +18,16 @@ import {
   detectSwipeGesture,
   formatSleepCountdown,
   recordPlayEntry,
-} from "./premium-utils.js?v=1";
+} from "./premium-utils.js?v=2";
+import {
+  computeLocalHistoryStats,
+  formatListenDuration,
+  formatRelativeTime,
+  getInitials,
+  groupHistoryByDate,
+  mergeGuestAndCloudLibrary,
+  mergeHistoryLists,
+} from "./auth-history-utils.js?v=1";
 
 const STORAGE_KEY = "aura_playlists_v1";
 const HISTORY_KEY = "aura_listen_history_v1";
@@ -108,6 +117,12 @@ const offsetVal = document.getElementById("offset-val");
 const syncPopoverVal = document.getElementById("sync-popover-val");
 const immersionBtn = document.getElementById("immersion-btn");
 const pipBtn = document.getElementById("pip-btn");
+const authPillBtn = document.getElementById("auth-pill-btn");
+const authPillAvatar = document.getElementById("auth-pill-avatar");
+const authPillInitials = document.getElementById("auth-pill-initials");
+const authPillIcon = document.getElementById("auth-pill-icon");
+const authPillLabel = document.getElementById("auth-pill-label");
+const authSyncDot = document.getElementById("auth-sync-dot");
 const cinemaHud = document.getElementById("cinema-hud");
 const cinemaFxBtn = document.getElementById("cinema-fx-btn");
 const cinemaExitBtn = document.getElementById("cinema-exit-btn");
@@ -152,6 +167,51 @@ const cmdPaletteModal = document.getElementById("cmd-palette-modal");
 const cmdPaletteInput = document.getElementById("cmd-palette-input");
 const cmdPaletteClose = document.getElementById("cmd-palette-close");
 const cmdPaletteList = document.getElementById("cmd-palette-list");
+
+// Auth Modal & History Panel DOM
+const tabHistory = document.getElementById("tab-history");
+const historySidebarPanel = document.getElementById("history-sidebar-panel");
+const historySyncPill = document.getElementById("history-sync-pill");
+const historyClearBtn = document.getElementById("history-clear-btn");
+const histStatPlays = document.getElementById("hist-stat-plays");
+const histStatTime = document.getElementById("hist-stat-time");
+const histStatArtist = document.getElementById("hist-stat-artist");
+const historySearchInput = document.getElementById("history-search-input");
+const historySearchClear = document.getElementById("history-search-clear");
+const historyListEl = document.getElementById("history-list");
+
+const authModal = document.getElementById("auth-modal");
+const authCloseBtn = document.getElementById("auth-close-btn");
+const authGuestView = document.getElementById("auth-guest-view");
+const authProfileView = document.getElementById("auth-profile-view");
+const authModeTabs = document.getElementById("auth-mode-tabs");
+const authGoogleWrap = document.getElementById("auth-google-wrap");
+const authGoogleBtn = document.getElementById("auth-google-btn");
+const authLanNote = document.getElementById("auth-lan-note");
+const authCredentialsForm = document.getElementById("auth-credentials-form");
+const authNameGroup = document.getElementById("auth-name-group");
+const authNameInput = document.getElementById("auth-name-input");
+const authEmailInput = document.getElementById("auth-email-input");
+const authPasswordInput = document.getElementById("auth-password-input");
+const authSubmitBtn = document.getElementById("auth-submit-btn");
+const authPairForm = document.getElementById("auth-pair-form");
+const deviceClaimInput = document.getElementById("device-claim-input");
+const deviceClaimBtn = document.getElementById("device-claim-btn");
+const authErrorMsg = document.getElementById("auth-error-msg");
+const profileAvatarImg = document.getElementById("profile-avatar-img");
+const profileAvatarInitials = document.getElementById("profile-avatar-initials");
+const profileDisplayName = document.getElementById("profile-display-name");
+const profileEmail = document.getElementById("profile-email");
+const profileProviderBadge = document.getElementById("profile-provider-badge");
+const profileSyncStatus = document.getElementById("profile-sync-status");
+const profileSyncNowBtn = document.getElementById("profile-sync-now-btn");
+const generateDeviceCodeBtn = document.getElementById("generate-device-code-btn");
+const deviceCodeBox = document.getElementById("device-code-box");
+const deviceCodeValue = document.getElementById("device-code-value");
+const deviceCodeTtl = document.getElementById("device-code-ttl");
+const profileHistoryBtn = document.getElementById("profile-history-btn");
+const authLogoutBtn = document.getElementById("auth-logout-btn");
+const authLogoutAllBtn = document.getElementById("auth-logout-all-btn");
 
 const dialogModal = document.getElementById("dialog-modal");
 const dialogTitle = document.getElementById("dialog-title");
@@ -327,6 +387,7 @@ function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {}
+  if (typeof scheduleLibrarySync === "function") scheduleLibrarySync();
 }
 
 // WebAudio Graph State
@@ -357,6 +418,25 @@ const prewarmedIds = new Set();
 let activeMoodId = "all";
 let pipWin = null;
 let lastPiPLyricKey = "";
+
+// Auth, Cloud Sync & Qualified History Logging State
+let authUser = null;
+let authProviders = { google: false, emailPassword: true, deviceLink: true };
+let authMode = "login";
+let cloudHistoryItems = [];
+let cloudHistoryStats = null;
+let librarySyncTimer = null;
+let deviceCodeTimer = null;
+let historySearchTimer = null;
+let isSyncingLibrary = false;
+let activePlayLog = {
+  videoId: "",
+  track: null,
+  playedAt: 0,
+  listenedSec: 0,
+  lastTickMs: 0,
+  reported: false,
+};
 
 // YouTube IFrame Fallback State
 let ytPlayer = null;
@@ -483,6 +563,7 @@ function saveTrackOffset(videoId, offset) {
       localStorage.setItem("aura_sync_offset_" + videoId, String(val));
     }
   } catch {}
+  scheduleLibrarySync();
 }
 
 function loadCustomLrc(videoId) {
@@ -503,6 +584,7 @@ function saveCustomLrc(videoId, rawText) {
       localStorage.setItem("aura_custom_lrc_" + videoId, rawText);
     }
   } catch {}
+  scheduleLibrarySync();
 }
 
 function loadTrackBpm(videoId) {
@@ -524,6 +606,7 @@ function saveTrackBpm(videoId, bpm) {
       localStorage.removeItem("aura_track_bpm_" + videoId);
     }
   } catch {}
+  scheduleLibrarySync();
 }
 
 function updateSyncUI(offset) {
@@ -569,6 +652,7 @@ function saveScriptMode(mode) {
   try {
     localStorage.setItem(SCRIPT_MODE_KEY, mode);
   } catch {}
+  scheduleLibrarySync();
 }
 
 function updateScriptToggleUI(scriptInfo, mode) {
@@ -790,6 +874,7 @@ let playlists = loadPlaylists();
 
 function savePlaylists() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
+  scheduleLibrarySync();
 }
 
 function loadHistory() {
@@ -811,6 +896,9 @@ function recordPlay(track) {
   listenHistory = recordPlayEntry(listenHistory, track, Date.now());
   saveHistory();
   renderRecentShelf();
+  if (!historySidebarPanel?.classList.contains("hidden")) {
+    renderHistoryView();
+  }
 }
 
 function getTopArtists(n = 5) {
@@ -1147,6 +1235,7 @@ function handleTrackEnded() {
   isTransitioningTrack = true;
   setTimeout(() => { isTransitioningTrack = false; }, 800);
 
+  flushActivePlayLog(true);
   onPlaybackStateChanged(false);
   if (sleepTimerMode === "eot") {
     setSleepTimer("off", false);
@@ -2429,6 +2518,8 @@ async function playTrack(idx) {
 
   userExitedCinemaManually = false;
   onPlaybackStateChanged(false);
+  flushActivePlayLog(false);
+  resetActivePlayLog(track);
   recordPlay(track);
 
   if (window.innerWidth <= 960 && mobileView === "discover") {
@@ -2502,6 +2593,8 @@ function triggerCrossfade(nextIdx) {
     updateFavoriteButton();
     updateTrackDisplay(nextTrack);
     updateMediaSessionMetadata(nextTrack);
+    flushActivePlayLog(true);
+    resetActivePlayLog(nextTrack);
     recordPlay(nextTrack);
     syncPiPWindow();
 
@@ -2535,22 +2628,28 @@ function switchTab(tab) {
   tabDiscover.classList.toggle("active", tab === "discover");
   tabPlaylists.classList.toggle("active", tab === "playlists");
   tabQueue?.classList.toggle("active", tab === "queue");
+  tabHistory?.classList.toggle("active", tab === "history");
 
   discoverPanel.classList.toggle("hidden", tab !== "discover");
   playlistsPanel.classList.toggle("hidden", tab !== "playlists");
   queueSidebarPanel?.classList.toggle("hidden", tab !== "queue");
+  historySidebarPanel?.classList.toggle("hidden", tab !== "history");
 
   if (tab === "playlists") {
     if (openPlaylistId && getPlaylist(openPlaylistId)) renderPlaylistDetail(openPlaylistId);
     else renderPlaylistsHome();
   } else if (tab === "queue") {
     renderQueue();
+  } else if (tab === "history") {
+    renderHistoryView();
+    if (authUser) loadCloudHistory(historySearchInput?.value.trim() || "");
   }
 }
 
 tabDiscover.addEventListener("click", () => switchTab("discover"));
 tabPlaylists.addEventListener("click", () => switchTab("playlists"));
 tabQueue?.addEventListener("click", () => switchTab("queue"));
+tabHistory?.addEventListener("click", () => switchTab("history"));
 
 function renderPlaylistsHome() {
   openPlaylistId = null;
@@ -3819,6 +3918,13 @@ function executeCommandItem(item) {
       switchFxTab("atmosphere");
       audioFxModal?.classList.remove("hidden");
       break;
+    case "history":
+      switchTab("history");
+      if (window.innerWidth <= 960) setMobileView("discover");
+      break;
+    case "account":
+      openAuthModal();
+      break;
     case "shuffle":
       toggleShuffle();
       break;
@@ -4111,6 +4217,12 @@ window.addEventListener("keydown", (e) => {
     return;
   }
 
+  if (e.key === "Escape" && authModal && !authModal.classList.contains("hidden")) {
+    e.preventDefault();
+    closeAuthModal();
+    return;
+  }
+
   const tag = document.activeElement?.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA") return;
 
@@ -4122,6 +4234,7 @@ window.addEventListener("keydown", (e) => {
     }
     if (contextMenu && !contextMenu.classList.contains("hidden")) { closeContextMenu(); return; }
     if (dialogModal && !dialogModal.classList.contains("hidden")) { closeDialog(null); return; }
+    if (authModal && !authModal.classList.contains("hidden")) { closeAuthModal(); return; }
     if (audioFxModal && !audioFxModal.classList.contains("hidden")) { audioFxModal.classList.add("hidden"); return; }
     if (lrcModal && !lrcModal.classList.contains("hidden")) { lrcModal.classList.add("hidden"); return; }
     if (cardModal && !cardModal.classList.contains("hidden")) { cardModal.classList.add("hidden"); return; }
@@ -4315,7 +4428,9 @@ function mainLoop(now) {
     updateBeatTempoUI(beatState, true);
     updateMediaSessionPosition(false);
     prewarmNextTrack(curTime, effectiveDuration);
+    trackQualifiedPlayTime(now);
   } else {
+    if (activePlayLog.lastTickMs > 0) activePlayLog.lastTickMs = 0;
     silentFftFrames = 0;
     const beatState = beatEngine.update(now, null, {
       isPlaying: false,
@@ -4571,6 +4686,732 @@ window.addEventListener("resize", () => {
   }
 });
 
+// ================= ACCOUNT AUTH, GOOGLE OAUTH, HISTORY PANEL & CLOUD SYNC =================
+function resetActivePlayLog(track) {
+  activePlayLog = {
+    videoId: track?.videoId || "",
+    track: track ? { ...track } : null,
+    playedAt: Date.now(),
+    listenedSec: 0,
+    lastTickMs: 0,
+    reported: false,
+  };
+}
+
+function getActiveSoundModeLabel() {
+  return detectSoundPresetMatch(normalizeSoundFx(prefs.soundFx));
+}
+
+function postHistoryPlay(track, playedAt, listenSec, keepalive = false) {
+  if (!authUser || !track?.videoId) return;
+  fetch("/api/history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    keepalive,
+    body: JSON.stringify({
+      videoId: track.videoId,
+      title: track.title || "Unknown Track",
+      artist: track.artist || "",
+      album: track.album || "",
+      thumbnail: track.thumbnail || "",
+      duration: Math.round(Number(track.duration) || 0),
+      listenSeconds: Math.round(Number(listenSec) || 0),
+      soundMode: getActiveSoundModeLabel(),
+      playedAt,
+    }),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (!data?.entry || keepalive) return;
+      const entry = data.entry;
+      cloudHistoryItems = [entry, ...cloudHistoryItems.filter((h) => h.id !== entry.id)].slice(0, 200);
+      if (cloudHistoryStats && !activePlayLog._statsCounted) {
+        cloudHistoryStats.totalPlays = (cloudHistoryStats.totalPlays || 0) + 1;
+        activePlayLog._statsCounted = true;
+      }
+      if (!historySidebarPanel?.classList.contains("hidden")) {
+        renderHistoryView();
+      }
+    })
+    .catch(() => {});
+}
+
+function trackQualifiedPlayTime(nowMs) {
+  if (!currentTrack || currentTrack.videoId !== activePlayLog.videoId) return;
+  if (activePlayLog.lastTickMs > 0) {
+    const dt = (nowMs - activePlayLog.lastTickMs) / 1000;
+    if (dt > 0 && dt < 0.6) {
+      activePlayLog.listenedSec += dt;
+    }
+  }
+  activePlayLog.lastTickMs = nowMs;
+
+  const threshold = (currentTrack.duration > 0 && currentTrack.duration < 25)
+    ? Math.max(4, currentTrack.duration * 0.4)
+    : 10;
+
+  if (!activePlayLog.reported && activePlayLog.listenedSec >= threshold) {
+    activePlayLog.reported = true;
+    postHistoryPlay(activePlayLog.track, activePlayLog.playedAt, activePlayLog.listenedSec, false);
+  }
+}
+
+function flushActivePlayLog(keepalive = false) {
+  if (!authUser || !activePlayLog.track || !activePlayLog.reported) return;
+  if (activePlayLog.listenedSec < 12) return;
+  postHistoryPlay(activePlayLog.track, activePlayLog.playedAt, activePlayLog.listenedSec, keepalive);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    activePlayLog.lastTickMs = 0;
+    flushActivePlayLog(true);
+  }
+});
+
+function collectLocalLibrarySnapshot() {
+  const syncOffsets = {};
+  const customLyrics = {};
+  const trackBpms = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith("aura_sync_offset_")) syncOffsets[k.slice("aura_sync_offset_".length)] = localStorage.getItem(k);
+      else if (k?.startsWith("aura_custom_lrc_")) customLyrics[k.slice("aura_custom_lrc_".length)] = localStorage.getItem(k);
+      else if (k?.startsWith("aura_track_bpm_")) trackBpms[k.slice("aura_track_bpm_".length)] = localStorage.getItem(k);
+    }
+  } catch {}
+  return {
+    playlists,
+    prefs,
+    syncOffsets,
+    customLyrics,
+    trackBpms,
+    scriptMode: lyricsScriptMode,
+  };
+}
+
+function applyMergedLibrarySnapshot(merged) {
+  if (!merged || typeof merged !== "object") return;
+  if (Array.isArray(merged.playlists) && merged.playlists.length) {
+    playlists = merged.playlists;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(playlists));
+  }
+  if (merged.prefs && typeof merged.prefs === "object") {
+    Object.assign(prefs, merged.prefs, { soundFx: normalizeSoundFx(merged.prefs.soundFx) });
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }
+  if (merged.syncOffsets && typeof merged.syncOffsets === "object") {
+    Object.entries(merged.syncOffsets).forEach(([vid, v]) => {
+      if (vid) localStorage.setItem("aura_sync_offset_" + vid, String(v));
+    });
+  }
+  if (merged.customLyrics && typeof merged.customLyrics === "object") {
+    Object.entries(merged.customLyrics).forEach(([vid, v]) => {
+      if (vid) localStorage.setItem("aura_custom_lrc_" + vid, String(v));
+    });
+  }
+  if (merged.trackBpms && typeof merged.trackBpms === "object") {
+    Object.entries(merged.trackBpms).forEach(([vid, v]) => {
+      if (vid) localStorage.setItem("aura_track_bpm_" + vid, String(v));
+    });
+  }
+  if (["original", "roman", "dual"].includes(merged.scriptMode)) {
+    lyricsScriptMode = merged.scriptMode;
+    localStorage.setItem(SCRIPT_MODE_KEY, lyricsScriptMode);
+  }
+
+  volumeBar.value = String(prefs.volume ?? 0.85);
+  updateVolumeIcon(volumeBar.value);
+  syncRangeFill(volumeBar);
+  applyVolumeOutput();
+  updateTransportModeUI();
+  applyVisualPreferences();
+  syncAudioFxUI();
+  applyAudioFxSettings();
+  renderPlaylistsHome();
+  updateFavoriteButton();
+}
+
+function scheduleLibrarySync() {
+  if (!authUser || isSyncingLibrary) return;
+  clearTimeout(librarySyncTimer);
+  librarySyncTimer = setTimeout(() => {
+    pushLibraryToCloud(false);
+  }, 900);
+}
+
+async function pushLibraryToCloud(showFeedback = false) {
+  if (!authUser) return;
+  try {
+    isSyncingLibrary = true;
+    const state = collectLocalLibrarySnapshot();
+    const res = await fetch("/api/user/library", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state }),
+    });
+    if (res.ok) {
+      if (profileSyncStatus) profileSyncStatus.textContent = "Synced just now";
+      if (showFeedback) showToast("Cloud library synced");
+    } else if (showFeedback) {
+      showToast("Could not sync library right now");
+    }
+  } catch {
+    if (showFeedback) showToast("Network error syncing library");
+  } finally {
+    isSyncingLibrary = false;
+  }
+}
+
+async function loadCloudHistory(query = "") {
+  if (!authUser) return;
+  try {
+    const params = new URLSearchParams({ limit: "80", offset: "0" });
+    if (query) params.set("q", query);
+    const res = await fetch(`/api/history?${params}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    cloudHistoryItems = Array.isArray(data.items) ? data.items : [];
+    cloudHistoryStats = data.stats || null;
+
+    if (!query && cloudHistoryItems.length) {
+      const mergedPlays = mergeHistoryLists(listenHistory.plays, cloudHistoryItems, 50);
+      listenHistory = { ...listenHistory, plays: mergedPlays };
+      saveHistory();
+      renderRecentShelf();
+    }
+    if (!historySidebarPanel?.classList.contains("hidden")) {
+      renderHistoryView();
+    }
+  } catch {}
+}
+
+function renderHistoryView() {
+  if (!historyListEl) return;
+  const q = (historySearchInput?.value || "").trim().toLowerCase();
+  const isCloud = Boolean(authUser);
+
+  if (historySyncPill) {
+    historySyncPill.textContent = isCloud ? "Cloud Synced" : "Local Browser";
+    historySyncPill.classList.toggle("cloud", isCloud);
+  }
+
+  const sourceItems = isCloud
+    ? cloudHistoryItems
+    : (listenHistory.plays || []).map((p, i) => ({ ...p, id: p.id || `local-${i}`, playedAt: p.playedAt || p.timestamp || 0 }));
+
+  const filtered = q
+    ? sourceItems.filter((it) => `${it.title || ""} ${it.artist || ""}`.toLowerCase().includes(q))
+    : sourceItems;
+
+  const stats = isCloud && cloudHistoryStats
+    ? cloudHistoryStats
+    : computeLocalHistoryStats(listenHistory.plays || []);
+
+  if (histStatPlays) histStatPlays.textContent = String(stats.totalPlays || 0);
+  if (histStatTime) histStatTime.textContent = formatListenDuration(stats.totalSeconds || 0);
+  if (histStatArtist) histStatArtist.textContent = stats.topArtists?.[0]?.name || "--";
+
+  historyListEl.innerHTML = "";
+  if (!filtered.length) {
+    historyListEl.innerHTML = `<div class="empty-msg">${
+      q
+        ? "No matching songs in your history."
+        : isCloud
+          ? "No cloud listening history yet — play any track for 10+ seconds!"
+          : "No listening history yet — play any song or Sign In for cross-device sync."
+    }</div>`;
+    return;
+  }
+
+  const groups = groupHistoryByDate(filtered, Date.now());
+  groups.forEach((grp) => {
+    const h = document.createElement("div");
+    h.className = "history-group-heading";
+    h.textContent = grp.label;
+    historyListEl.appendChild(h);
+
+    grp.items.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "track-item";
+      row.dataset.vid = item.videoId;
+      if (currentTrack?.videoId === item.videoId) row.classList.add("playing");
+      const thumb = item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
+      const rel = formatRelativeTime(item.playedAt || item.timestamp);
+
+      row.innerHTML = `
+        <img class="track-thumb" src="${escapeHtml(thumb)}" referrerpolicy="no-referrer" alt="" loading="lazy" />
+        <div class="track-info">
+          <div class="track-name">${escapeHtml(item.title)}</div>
+          <div class="track-artist">${escapeHtml(item.artist || "YouTube Music")}</div>
+        </div>
+        <span class="history-time-tag">${escapeHtml(rel)}</span>
+        <button class="track-action-btn" title="Remove from history" aria-label="Remove from history">&times;</button>
+      `;
+      attachThumbFallback(row.querySelector("img"), item.videoId);
+
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".track-action-btn")) return;
+        playTrackList([{ ...item, thumbnail: thumb }], 0);
+      });
+      row.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, { ...item, thumbnail: thumb });
+      });
+      row.querySelector(".track-action-btn")?.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await removeHistoryItem(item);
+      });
+
+      historyListEl.appendChild(row);
+    });
+  });
+}
+
+async function removeHistoryItem(item) {
+  if (!item) return;
+  if (authUser && typeof item.id === "number") {
+    const snapshot = { ...item };
+    cloudHistoryItems = cloudHistoryItems.filter((x) => x.id !== item.id);
+    renderHistoryView();
+    try {
+      const res = await fetch(`/api/history/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      loadCloudHistory(historySearchInput?.value.trim() || "");
+      showToast("Removed from history", {
+        actionLabel: "Undo",
+        onAction: () => {
+          postHistoryPlay(snapshot, snapshot.playedAt, snapshot.listenSeconds || 20, false);
+          loadCloudHistory(historySearchInput?.value.trim() || "");
+        },
+      });
+    } catch {
+      cloudHistoryItems.unshift(snapshot);
+      renderHistoryView();
+      showToast("Could not delete history entry");
+    }
+    return;
+  }
+
+  const prev = { ...listenHistory, plays: [...(listenHistory.plays || [])] };
+  listenHistory.plays = (listenHistory.plays || []).filter(
+    (p) => !(p.videoId === item.videoId && (p.timestamp || p.playedAt) === (item.timestamp || item.playedAt))
+  );
+  saveHistory();
+  renderRecentShelf();
+  renderHistoryView();
+  showToast("Removed from history", {
+    actionLabel: "Undo",
+    onAction: () => {
+      listenHistory = prev;
+      saveHistory();
+      renderRecentShelf();
+      renderHistoryView();
+    },
+  });
+}
+
+historySearchInput?.addEventListener("input", () => {
+  const q = historySearchInput.value.trim();
+  historySearchClear?.classList.toggle("hidden", !q);
+  renderHistoryView();
+  clearTimeout(historySearchTimer);
+  if (authUser) {
+    historySearchTimer = setTimeout(() => loadCloudHistory(q), 260);
+  }
+});
+
+historySearchClear?.addEventListener("click", () => {
+  if (historySearchInput) historySearchInput.value = "";
+  historySearchClear.classList.add("hidden");
+  renderHistoryView();
+  if (authUser) loadCloudHistory("");
+});
+
+historyClearBtn?.addEventListener("click", async () => {
+  if (authUser) {
+    const confirmed = await openDialog({
+      title: "Clear Cloud History",
+      message: "Erase your synced listening history across all devices?",
+      mode: "confirm",
+      confirmLabel: "Clear All",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      const res = await fetch("/api/history", { method: "DELETE" });
+      if (res.ok) {
+        cloudHistoryItems = [];
+        cloudHistoryStats = { totalPlays: 0, totalSeconds: 0, uniqueTracks: 0, topArtists: [] };
+        listenHistory = { plays: [], artistCounts: {} };
+        saveHistory();
+        renderRecentShelf();
+        renderHistoryView();
+        showToast("Cloud history cleared");
+      }
+    } catch {
+      showToast("Could not clear cloud history");
+    }
+    return;
+  }
+
+  const prev = { ...listenHistory, plays: [...(listenHistory.plays || [])], artistCounts: { ...(listenHistory.artistCounts || {}) } };
+  if (!prev.plays.length) {
+    showToast("History is already empty");
+    return;
+  }
+  listenHistory = { plays: [], artistCounts: {} };
+  saveHistory();
+  renderRecentShelf();
+  renderHistoryView();
+  showToast("History cleared", {
+    actionLabel: "Undo",
+    onAction: () => {
+      listenHistory = prev;
+      saveHistory();
+      renderRecentShelf();
+      renderHistoryView();
+    },
+  });
+});
+
+function setAuthError(msg = "") {
+  if (!authErrorMsg) return;
+  authErrorMsg.textContent = msg;
+  authErrorMsg.classList.toggle("hidden", !msg);
+}
+
+function setAuthMode(mode = "login") {
+  authMode = mode;
+  setAuthError("");
+  authModeTabs?.querySelectorAll(".fx-tab-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.authMode === mode);
+  });
+  const isPair = mode === "pair";
+  const isRegister = mode === "register";
+  authCredentialsForm?.classList.toggle("hidden", isPair);
+  authPairForm?.classList.toggle("hidden", !isPair);
+  authNameGroup?.classList.toggle("hidden", !isRegister);
+  if (authPasswordInput) {
+    authPasswordInput.setAttribute("autocomplete", isRegister ? "new-password" : "current-password");
+  }
+  if (authSubmitBtn) {
+    authSubmitBtn.textContent = isRegister ? "Create Account" : "Sign In";
+  }
+  updateGoogleVisibility();
+}
+
+function isPlainHttpLanOrigin() {
+  const h = window.location.hostname.toLowerCase();
+  const isLoopback = h === "localhost" || h === "127.0.0.1" || h === "::1";
+  return !isLoopback && window.location.protocol !== "https:" && isLocalOrLanHostname(h);
+}
+
+function updateGoogleVisibility() {
+  if (!authGoogleWrap) return;
+  const showGoogle = Boolean(authProviders.google) && authMode !== "pair";
+  authGoogleWrap.classList.toggle("hidden", !showGoogle);
+  if (showGoogle) {
+    const plainLan = isPlainHttpLanOrigin();
+    authGoogleBtn?.classList.toggle("hidden", plainLan);
+    authLanNote?.classList.toggle("hidden", !plainLan);
+  }
+}
+
+function updateAuthUI() {
+  const signedIn = Boolean(authUser);
+  authGuestView?.classList.toggle("hidden", signedIn);
+  authProfileView?.classList.toggle("hidden", !signedIn);
+  authSyncDot?.classList.toggle("hidden", !signedIn);
+
+  if (!signedIn) {
+    authPillAvatar?.classList.add("hidden");
+    authPillInitials?.classList.add("hidden");
+    authPillIcon?.classList.remove("hidden");
+    if (authPillLabel) authPillLabel.textContent = "Sign In";
+    updateGoogleVisibility();
+    if (!historySidebarPanel?.classList.contains("hidden")) renderHistoryView();
+    return;
+  }
+
+  const firstName = (authUser.displayName || authUser.email || "Profile").split(/\s+/)[0];
+  const initials = getInitials(authUser.displayName, authUser.email);
+  if (authPillLabel) authPillLabel.textContent = firstName;
+  authPillIcon?.classList.add("hidden");
+
+  if (authUser.avatarUrl) {
+    if (authPillAvatar) {
+      authPillAvatar.src = authUser.avatarUrl;
+      authPillAvatar.classList.remove("hidden");
+    }
+    authPillInitials?.classList.add("hidden");
+    if (profileAvatarImg) {
+      profileAvatarImg.src = authUser.avatarUrl;
+      profileAvatarImg.classList.remove("hidden");
+    }
+    profileAvatarInitials?.classList.add("hidden");
+  } else {
+    authPillAvatar?.classList.add("hidden");
+    if (authPillInitials) {
+      authPillInitials.textContent = initials;
+      authPillInitials.classList.remove("hidden");
+    }
+    profileAvatarImg?.classList.add("hidden");
+    if (profileAvatarInitials) {
+      profileAvatarInitials.textContent = initials;
+      profileAvatarInitials.classList.remove("hidden");
+    }
+  }
+
+  if (profileDisplayName) profileDisplayName.textContent = authUser.displayName || "Listener";
+  if (profileEmail) profileEmail.textContent = authUser.email || "";
+  if (profileProviderBadge) {
+    profileProviderBadge.textContent = authUser.hasGoogle ? "Google Account" : "AURA Account";
+  }
+  if (!historySidebarPanel?.classList.contains("hidden")) renderHistoryView();
+}
+
+function openAuthModal(defaultMode = "login") {
+  if (!authModal) return;
+  closeHeaderPopovers();
+  setAuthError("");
+  if (!authUser) setAuthMode(defaultMode);
+  authModal.classList.remove("hidden");
+}
+
+function closeAuthModal() {
+  authModal?.classList.add("hidden");
+  clearInterval(deviceCodeTimer);
+}
+
+async function handleAuthenticatedSession(user, { isFreshLogin = false } = {}) {
+  authUser = user;
+  updateAuthUI();
+
+  try {
+    isSyncingLibrary = true;
+    const [libRes, histRes] = await Promise.all([
+      fetch("/api/user/library"),
+      fetch("/api/history?limit=80&offset=0"),
+    ]);
+
+    const localSnap = collectLocalLibrarySnapshot();
+    let cloudState = null;
+    if (libRes.ok) {
+      const libData = await libRes.json();
+      cloudState = libData.state || null;
+    }
+
+    const mergedLib = mergeGuestAndCloudLibrary(localSnap, cloudState);
+    applyMergedLibrarySnapshot(mergedLib);
+
+    // Upload guest plays if any exist locally, then push unified merged library
+    const localPlays = listenHistory.plays || [];
+    if (localPlays.length) {
+      await fetch("/api/history/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries: localPlays }),
+      }).catch(() => {});
+    }
+    await pushLibraryToCloud(false);
+
+    if (histRes.ok) {
+      const histData = await histRes.json();
+      cloudHistoryItems = Array.isArray(histData.items) ? histData.items : [];
+      cloudHistoryStats = histData.stats || null;
+      if (localPlays.length && !cloudHistoryItems.length) {
+        await loadCloudHistory();
+      } else {
+        listenHistory = { ...listenHistory, plays: mergeHistoryLists(localPlays, cloudHistoryItems, 50) };
+        saveHistory();
+        renderRecentShelf();
+        if (!historySidebarPanel?.classList.contains("hidden")) renderHistoryView();
+      }
+    }
+    if (profileSyncStatus) profileSyncStatus.textContent = "Synced with cloud";
+    if (isFreshLogin) {
+      showToast(`Signed in as ${user.displayName || user.email}`);
+    }
+  } catch {
+    if (profileSyncStatus) profileSyncStatus.textContent = "Connected (offline cache)";
+  } finally {
+    isSyncingLibrary = false;
+  }
+}
+
+async function initAuthAndSync() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const authOutcome = urlParams.get("auth");
+  const authError = urlParams.get("auth_error");
+  if (authOutcome || authError) {
+    window.history.replaceState({}, "", window.location.pathname);
+    if (authError) {
+      const errMap = {
+        access_denied: "Google Sign-In was cancelled.",
+        invalid_state: "Login session expired. Please try again.",
+        unconfigured: "Google Sign-In is not configured on this server.",
+        google_failed: "Could not complete Google Sign-In.",
+      };
+      showToast(errMap[authError] || "Google Sign-In failed");
+    }
+  }
+
+  try {
+    const [provRes, meRes] = await Promise.all([
+      fetch("/api/auth/providers"),
+      fetch("/api/auth/me"),
+    ]);
+    if (provRes.ok) {
+      authProviders = await provRes.json();
+    }
+    if (meRes.ok) {
+      const meData = await meRes.json();
+      if (meData.authenticated && meData.user) {
+        await handleAuthenticatedSession(meData.user, { isFreshLogin: authOutcome === "google" });
+        return;
+      }
+    }
+  } catch {}
+  authUser = null;
+  updateAuthUI();
+}
+
+authPillBtn?.addEventListener("click", () => openAuthModal("login"));
+authCloseBtn?.addEventListener("click", closeAuthModal);
+authModal?.addEventListener("click", (e) => {
+  if (e.target === authModal) closeAuthModal();
+});
+authModeTabs?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".fx-tab-btn");
+  if (btn?.dataset.authMode) setAuthMode(btn.dataset.authMode);
+});
+
+authCredentialsForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthError("");
+  const email = (authEmailInput?.value || "").trim();
+  const password = authPasswordInput?.value || "";
+  const displayName = (authNameInput?.value || "").trim();
+  const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+
+  if (authSubmitBtn) authSubmitBtn.disabled = true;
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(authMode === "register" ? { email, password, displayName } : { email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setAuthError(data.detail || "Authentication failed.");
+      return;
+    }
+    closeAuthModal();
+    if (authPasswordInput) authPasswordInput.value = "";
+    await handleAuthenticatedSession(data.user, { isFreshLogin: true });
+  } catch {
+    setAuthError("Network error connecting to server.");
+  } finally {
+    if (authSubmitBtn) authSubmitBtn.disabled = false;
+  }
+});
+
+authPairForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setAuthError("");
+  const code = (deviceClaimInput?.value || "").replace(/\D/g, "");
+  if (code.length !== 6) {
+    setAuthError("Enter the 6-digit pairing code.");
+    return;
+  }
+  if (deviceClaimBtn) deviceClaimBtn.disabled = true;
+  try {
+    const res = await fetch("/api/auth/device-claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setAuthError(data.detail || "Invalid or expired pairing code.");
+      return;
+    }
+    if (deviceClaimInput) deviceClaimInput.value = "";
+    closeAuthModal();
+    await handleAuthenticatedSession(data.user, { isFreshLogin: true });
+  } catch {
+    setAuthError("Network error linking device.");
+  } finally {
+    if (deviceClaimBtn) deviceClaimBtn.disabled = false;
+  }
+});
+
+generateDeviceCodeBtn?.addEventListener("click", async () => {
+  if (!authUser) return;
+  generateDeviceCodeBtn.disabled = true;
+  try {
+    const res = await fetch("/api/auth/device-code", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast("Could not generate pairing code");
+      return;
+    }
+    if (deviceCodeValue) deviceCodeValue.textContent = data.code;
+    deviceCodeBox?.classList.remove("hidden");
+    let remaining = Number(data.expiresInSec || 300);
+    clearInterval(deviceCodeTimer);
+    const tick = () => {
+      if (!deviceCodeTtl) return;
+      if (remaining <= 0) {
+        clearInterval(deviceCodeTimer);
+        deviceCodeTtl.textContent = "Expired";
+        return;
+      }
+      const m = Math.floor(remaining / 60);
+      const s = remaining % 60;
+      deviceCodeTtl.textContent = `Expires in ${m}:${s < 10 ? "0" : ""}${s}`;
+      remaining -= 1;
+    };
+    tick();
+    deviceCodeTimer = setInterval(tick, 1000);
+  } catch {
+    showToast("Error generating link code");
+  } finally {
+    generateDeviceCodeBtn.disabled = false;
+  }
+});
+
+profileSyncNowBtn?.addEventListener("click", async () => {
+  await pushLibraryToCloud(true);
+  await loadCloudHistory();
+});
+
+profileHistoryBtn?.addEventListener("click", () => {
+  closeAuthModal();
+  switchTab("history");
+  if (window.innerWidth <= 960) setMobileView("discover");
+});
+
+async function performLogout(allDevices = false) {
+  try {
+    await fetch(allDevices ? "/api/auth/logout-all" : "/api/auth/logout", { method: "POST" });
+  } catch {}
+  clearTimeout(librarySyncTimer);
+  authUser = null;
+  cloudHistoryItems = [];
+  cloudHistoryStats = null;
+  deviceCodeBox?.classList.add("hidden");
+  clearInterval(deviceCodeTimer);
+  updateAuthUI();
+  closeAuthModal();
+  showToast(allDevices ? "Signed out of all devices" : "Signed out");
+}
+
+authLogoutBtn?.addEventListener("click", () => performLogout(false));
+authLogoutAllBtn?.addEventListener("click", () => performLogout(true));
+
 // ================= INIT & SERVICE WORKER =================
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -4591,4 +5432,5 @@ loadQueueState();
 renderQueue();
 updateQueueBadges();
 loadDiscover();
+initAuthAndSync();
 requestAnimationFrame(mainLoop);

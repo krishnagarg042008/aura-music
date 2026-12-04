@@ -35,6 +35,15 @@ import {
   formatSleepCountdown,
   recordPlayEntry,
 } from "../frontend/js/premium-utils.js";
+import {
+  computeLocalHistoryStats,
+  formatListenDuration,
+  formatRelativeTime,
+  getInitials,
+  groupHistoryByDate,
+  mergeGuestAndCloudLibrary,
+  mergeHistoryLists,
+} from "../frontend/js/auth-history-utils.js";
 
 test("parseClientLrc parses standard LRC and skips metadata headers", () => {
   const raw = [
@@ -384,4 +393,65 @@ test("parseClientLrc handles [offset:], compressed timestamps, break boundaries,
   assert.ok(parsed.lines[1].end < 60);
   assert.equal(parsed.lines[2].start, 60);
   assert.ok(parsed.lines[2].end < 80);
+});
+
+test("auth-history-utils groups history, computes stats, formats duration, and merges guest/cloud libraries", () => {
+  assert.equal(getInitials("Krishna Garg", "k@example.com"), "KG");
+  assert.equal(getInitials("", "aura@example.com"), "AU");
+  assert.equal(formatListenDuration(45), "45s");
+  assert.equal(formatListenDuration(180), "3m");
+  assert.equal(formatListenDuration(3900), "1h 5m");
+
+  const now = new Date(2026, 11, 4, 15, 0, 0).getTime();
+  assert.equal(formatRelativeTime(now - 20_000, now), "Just now");
+  assert.equal(formatRelativeTime(now - 5 * 60_000, now), "5m ago");
+  assert.equal(formatRelativeTime(now - 22 * 3_600_000, now), "Yesterday");
+
+  const grouped = groupHistoryByDate([
+    { videoId: "a", playedAt: now - 10_000 },
+    { videoId: "b", playedAt: now - 23 * 3_600_000 },
+    { videoId: "c", playedAt: now - 3 * 86_400_000 },
+    { videoId: "d", playedAt: now - 20 * 86_400_000 },
+  ], now);
+  assert.deepEqual(grouped.map((g) => g.label), ["Today", "Yesterday", "This Week", "Earlier"]);
+
+  const stats = computeLocalHistoryStats([
+    { videoId: "v1", artist: "Arijit Singh, Pritam", duration: 200 },
+    { videoId: "v2", artist: "Arijit Singh", listenSeconds: 120 },
+  ]);
+  assert.equal(stats.totalPlays, 2);
+  assert.equal(stats.uniqueTracks, 2);
+  assert.equal(stats.topArtists[0].name, "Arijit Singh");
+
+  const mergedLib = mergeGuestAndCloudLibrary(
+    {
+      playlists: [
+        { id: "favorites", name: "Favorites", tracks: [{ videoId: "v1" }, { videoId: "v2" }] },
+        { id: "pl-local", name: "Late Night", tracks: [{ videoId: "v3" }] },
+      ],
+      customLyrics: { v1: "[00:01.00] local line" },
+      syncOffsets: { v1: "0.25" },
+      prefs: { volume: 0.8 },
+    },
+    {
+      playlists: [
+        { id: "favorites", name: "Favorites", tracks: [{ videoId: "v2" }, { videoId: "v4" }] },
+      ],
+      customLyrics: { v4: "[00:02.00] cloud line" },
+      prefs: { themeSkin: "pastel" },
+    }
+  );
+  assert.equal(mergedLib.playlists.length, 2);
+  assert.equal(mergedLib.playlists[0].tracks.length, 3);
+  assert.equal(mergedLib.customLyrics.v1, "[00:01.00] local line");
+  assert.equal(mergedLib.customLyrics.v4, "[00:02.00] cloud line");
+  assert.equal(mergedLib.prefs.volume, 0.8);
+  assert.equal(mergedLib.prefs.themeSkin, "pastel");
+
+  const mergedHist = mergeHistoryLists(
+    [{ videoId: "v1", timestamp: 1000 }, { videoId: "v2", timestamp: 500 }],
+    [{ videoId: "v1", playedAt: 2000 }, { videoId: "v3", playedAt: 1500 }],
+    10
+  );
+  assert.deepEqual(mergedHist.map((x) => x.videoId), ["v1", "v3", "v2"]);
 });

@@ -11,3 +11,12 @@ __pycache__/
 *.log
 .coverage
 .pytest_cache/
+.env
+.env.local
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.session_secret

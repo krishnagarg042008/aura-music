@@ -1,25 +1,53 @@
 import asyncio
+import hmac
 import json
 import os
 import re
+import secrets
 import time
 from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except Exception:
+    pass
 
 import httpx
 import yt_dlp
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from ytmusicapi import YTMusic
 
+from backend.auth import (
+    GOOGLE_TOKEN_URL,
+    GOOGLE_USERINFO_URL,
+    OAUTH_TX_COOKIE_NAME,
+    OAUTH_TX_TTL_SECONDS,
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_SECONDS,
+    build_google_pkce_auth_url,
+    get_google_oauth_config,
+    hash_password,
+    resolve_signing_secret,
+    sign_payload,
+    unsign_payload,
+    validate_email,
+    validate_password,
+    verify_password,
+)
 from backend.cache import BoundedTTLCache, SingleFlight
 from backend.importer import import_external_url
 from backend.lyrics_engine import fetch_synced_lyrics
+from backend.storage import AuraStore
 from backend.vibe_engine import (
     VIBE_PROFILES,
     classify_vibe,
@@ -39,6 +67,96 @@ META_CACHE: BoundedTTLCache[Dict[str, Any]] = BoundedTTLCache(maxsize=300, ttl=3
 STREAM_FLIGHT = SingleFlight()
 TRENDING_FLIGHT = SingleFlight()
 http_client: Optional[httpx.AsyncClient] = None
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+store: Optional[AuraStore] = None
+_store_initialized = False
+_signing_secret: Optional[bytes] = None
+
+
+def get_store() -> AuraStore:
+    global store, _store_initialized
+    if store is None:
+        store = AuraStore()
+    if not _store_initialized:
+        store.init_schema()
+        _store_initialized = True
+    return store
+
+
+def configure_store(custom_store: AuraStore) -> AuraStore:
+    """Allow unit tests to swap an isolated AuraStore cleanly."""
+    global store, _store_initialized
+    store = custom_store
+    store.init_schema()
+    _store_initialized = True
+    return store
+
+
+def get_signing_secret() -> bytes:
+    global _signing_secret
+    if _signing_secret is None:
+        _signing_secret = resolve_signing_secret(DATA_DIR)
+    return _signing_secret
+
+
+def _is_https_request(request: Request) -> bool:
+    xf_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if xf_proto == "https":
+        return True
+    return request.url.scheme == "https"
+
+
+def _get_device_label(request: Request) -> str:
+    ua = request.headers.get("user-agent", "")
+    if "iPhone" in ua or "iPad" in ua:
+        return "iOS Safari / App"
+    if "Android" in ua:
+        return "Android Device"
+    if "Macintosh" in ua:
+        return "Mac Browser"
+    if "Windows" in ua:
+        return "Windows Browser"
+    if "Linux" in ua:
+        return "Linux Browser"
+    return "Web Browser"
+
+
+def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+
+
+async def _get_optional_user(request: Request) -> Optional[Dict[str, Any]]:
+    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not raw_token:
+        return None
+    db = get_store()
+    return await asyncio.to_thread(db.get_user_by_session, raw_token)
+
+
+async def _require_user(request: Request) -> Dict[str, Any]:
+    user = await _get_optional_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Please sign in to access this feature.")
+    return user
 
 
 def _validate_video_id(video_id: str) -> str:
@@ -97,10 +215,13 @@ def get_http_client() -> httpx.AsyncClient:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     get_http_client()
+    await asyncio.to_thread(get_store)
     yield
     global http_client
     if http_client and not http_client.is_closed:
         await http_client.aclose()
+    if store is not None:
+        store.close()
 
 
 app = FastAPI(title="AURA Music Engine", lifespan=lifespan)
@@ -118,7 +239,9 @@ async def rate_limit_middleware(request: Request, call_next):
     path = request.url.path
     if enabled and path.startswith("/api/"):
         client_ip = request.client.host if request.client else "unknown"
-        if path.startswith("/api/stream/"):
+        if path in ("/api/auth/login", "/api/auth/register", "/api/auth/device-claim"):
+            bucket, limit = "auth_strict", 15
+        elif path.startswith("/api/stream/"):
             bucket, limit = "stream", 120
         elif path.startswith("/api/playlist") or path.startswith("/api/import"):
             bucket, limit = "playlist", 25
@@ -754,6 +877,402 @@ async def stream_audio(video_id: str, request: Request):
         status_code=upstream_resp.status_code,
         headers=resp_headers,
     )
+
+
+# ================= AUTHENTICATION, GOOGLE OAUTH, HISTORY & SYNC =================
+
+class RegisterBody(BaseModel):
+    email: str
+    password: str
+    displayName: str = ""
+
+
+class LoginBody(BaseModel):
+    email: str
+    password: str
+
+
+class DeviceClaimBody(BaseModel):
+    code: str
+
+
+class HistoryEntryBody(BaseModel):
+    videoId: str
+    title: str = Field(..., min_length=1, max_length=240)
+    artist: str = ""
+    album: str = ""
+    thumbnail: str = ""
+    duration: int = 0
+    listenSeconds: float = 0.0
+    soundMode: str = "normal"
+    playedAt: Optional[int] = None
+
+
+class HistoryImportBody(BaseModel):
+    entries: List[Dict[str, Any]] = Field(default_factory=list, max_length=120)
+
+
+class LibrarySyncBody(BaseModel):
+    state: Dict[str, Any]
+
+
+def _sanitize_history_payload(
+    *,
+    video_id: str,
+    title: str,
+    artist: str = "",
+    album: str = "",
+    thumbnail: str = "",
+    duration: int = 0,
+    listen_seconds: float = 0.0,
+    sound_mode: str = "normal",
+    played_at: Optional[int] = None,
+) -> Dict[str, Any]:
+    _validate_video_id(video_id)
+    safe_thumb = (
+        thumbnail.strip()
+        if is_allowed_thumbnail_url(thumbnail)
+        else f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+    )
+    return {
+        "videoId": video_id,
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "thumbnail": safe_thumb,
+        "duration": max(0, int(duration or 0)),
+        "listenSeconds": max(0.0, float(listen_seconds or 0.0)),
+        "soundMode": (sound_mode or "normal")[:32],
+        "playedAt": played_at,
+    }
+
+
+def _sanitize_library_state(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Allowlist only AURA client library/preference keys when persisting cloud state."""
+    if not isinstance(raw, dict):
+        return {}
+    allowed_keys = ("playlists", "prefs", "syncOffsets", "customLyrics", "trackBpms", "scriptMode")
+    cleaned: Dict[str, Any] = {}
+    for k in allowed_keys:
+        if k in raw:
+            cleaned[k] = raw[k]
+    return cleaned
+
+
+@app.get("/api/auth/providers")
+async def auth_providers():
+    cid, csec, _ = get_google_oauth_config()
+    return {
+        "google": bool(cid and csec),
+        "emailPassword": True,
+        "deviceLink": True,
+    }
+
+
+@app.get("/api/auth/me")
+async def auth_me(request: Request):
+    user = await _get_optional_user(request)
+    return {"authenticated": bool(user), "user": user}
+
+
+@app.post("/api/auth/register")
+async def auth_register(body: RegisterBody, request: Request):
+    try:
+        email = validate_email(body.email)
+        password = validate_password(body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    pw_hash = await asyncio.to_thread(hash_password, password)
+    db = get_store()
+    try:
+        user = await asyncio.to_thread(db.create_email_user, email, pw_hash, body.displayName)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+    raw_token = await asyncio.to_thread(db.create_session, user["id"], _get_device_label(request))
+    resp = JSONResponse({"authenticated": True, "user": user}, status_code=201)
+    _set_session_cookie(resp, request, raw_token)
+    return resp
+
+
+@app.post("/api/auth/login")
+async def auth_login(body: LoginBody, request: Request):
+    try:
+        email = validate_email(body.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    db = get_store()
+    user = await asyncio.to_thread(db.authenticate_email_user, email, body.password, verify_password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    raw_token = await asyncio.to_thread(db.create_session, user["id"], _get_device_label(request))
+    resp = JSONResponse({"authenticated": True, "user": user})
+    _set_session_cookie(resp, request, raw_token)
+    return resp
+
+
+@app.post("/api/auth/logout")
+async def auth_logout(request: Request):
+    raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if raw_token:
+        db = get_store()
+        await asyncio.to_thread(db.revoke_session, raw_token)
+    resp = JSONResponse({"authenticated": False, "user": None})
+    _clear_session_cookie(resp, request)
+    return resp
+
+
+@app.post("/api/auth/logout-all")
+async def auth_logout_all(request: Request):
+    user = await _require_user(request)
+    db = get_store()
+    await asyncio.to_thread(db.revoke_all_user_sessions, user["id"])
+    resp = JSONResponse({"authenticated": False, "user": None})
+    _clear_session_cookie(resp, request)
+    return resp
+
+
+def _resolve_google_redirect_uri(request: Request) -> str:
+    _, _, env_redir = get_google_oauth_config()
+    if env_redir:
+        return env_redir
+    scheme = "https" if _is_https_request(request) else "http"
+    host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() or request.headers.get("host", "localhost:8000")
+    return f"{scheme}://{host}/api/auth/google/callback"
+
+
+@app.get("/api/auth/google")
+async def auth_google_start(request: Request):
+    cid, csec, _ = get_google_oauth_config()
+    if not cid or not csec:
+        raise HTTPException(
+            status_code=503,
+            detail="Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).",
+        )
+    state = secrets.token_urlsafe(24)
+    code_verifier = secrets.token_urlsafe(48)
+    redirect_uri = _resolve_google_redirect_uri(request)
+    auth_url = build_google_pkce_auth_url(
+        client_id=cid,
+        redirect_uri=redirect_uri,
+        state=state,
+        code_verifier=code_verifier,
+    )
+    signed_tx = sign_payload(
+        {"state": state, "cv": code_verifier, "redir": redirect_uri, "iat": time.time()},
+        get_signing_secret(),
+    )
+    resp = RedirectResponse(url=auth_url, status_code=302)
+    resp.set_cookie(
+        key=OAUTH_TX_COOKIE_NAME,
+        value=signed_tx,
+        max_age=OAUTH_TX_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        path="/",
+    )
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+async def auth_google_callback(
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    if error:
+        resp = RedirectResponse(url=f"/?auth_error={quote(error[:60])}", status_code=302)
+        resp.delete_cookie(key=OAUTH_TX_COOKIE_NAME, path="/")
+        return resp
+
+    tx_cookie = request.cookies.get(OAUTH_TX_COOKIE_NAME)
+    tx_data = unsign_payload(tx_cookie or "", get_signing_secret(), OAUTH_TX_TTL_SECONDS)
+    if not code or not state or not tx_data or not hmac.compare_digest(state, str(tx_data.get("state", ""))):
+        resp = RedirectResponse(url="/?auth_error=invalid_state", status_code=302)
+        resp.delete_cookie(key=OAUTH_TX_COOKIE_NAME, path="/")
+        return resp
+
+    cid, csec, _ = get_google_oauth_config()
+    if not cid or not csec:
+        resp = RedirectResponse(url="/?auth_error=unconfigured", status_code=302)
+        resp.delete_cookie(key=OAUTH_TX_COOKIE_NAME, path="/")
+        return resp
+
+    client = get_http_client()
+    try:
+        token_resp = await client.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "client_id": cid,
+                "client_secret": csec,
+                "code": code,
+                "code_verifier": tx_data.get("cv", ""),
+                "grant_type": "authorization_code",
+                "redirect_uri": tx_data.get("redir") or _resolve_google_redirect_uri(request),
+            },
+            timeout=10.0,
+        )
+        if token_resp.status_code != 200:
+            raise RuntimeError("Token exchange rejected")
+        token_json = token_resp.json()
+        access_token = token_json.get("access_token")
+        if not access_token:
+            raise RuntimeError("Missing access token")
+
+        info_resp = await client.get(
+            GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=10.0,
+        )
+        if info_resp.status_code != 200:
+            raise RuntimeError("Userinfo failed")
+        profile = info_resp.json()
+        sub = str(profile.get("sub") or "").strip()
+        email = str(profile.get("email") or "").strip()
+        email_verified = bool(profile.get("email_verified"))
+        if not sub or not email or not email_verified:
+            raise RuntimeError("Verified Google account email required")
+
+        db = get_store()
+        user = await asyncio.to_thread(
+            db.upsert_google_user,
+            sub=sub,
+            email=email,
+            email_verified=email_verified,
+            display_name=str(profile.get("name") or ""),
+            avatar_url=str(profile.get("picture") or ""),
+        )
+        raw_token = await asyncio.to_thread(db.create_session, user["id"], _get_device_label(request))
+    except Exception:
+        resp = RedirectResponse(url="/?auth_error=google_failed", status_code=302)
+        resp.delete_cookie(key=OAUTH_TX_COOKIE_NAME, path="/")
+        return resp
+
+    resp = RedirectResponse(url="/?auth=google", status_code=302)
+    resp.delete_cookie(key=OAUTH_TX_COOKIE_NAME, path="/")
+    _set_session_cookie(resp, request, raw_token)
+    return resp
+
+
+@app.post("/api/auth/device-code")
+async def auth_create_device_code(request: Request):
+    user = await _require_user(request)
+    db = get_store()
+    code, ttl_sec = await asyncio.to_thread(db.create_device_link_code, user["id"])
+    return {"code": code, "expiresInSec": ttl_sec}
+
+
+@app.post("/api/auth/device-claim")
+async def auth_claim_device_code(body: DeviceClaimBody, request: Request):
+    db = get_store()
+    claimed = await asyncio.to_thread(db.claim_device_link_code, body.code, _get_device_label(request))
+    if not claimed:
+        raise HTTPException(status_code=400, detail="Invalid or expired pairing code.")
+    user, raw_token = claimed
+    resp = JSONResponse({"authenticated": True, "user": user})
+    _set_session_cookie(resp, request, raw_token)
+    return resp
+
+
+@app.get("/api/history")
+async def api_get_history(
+    request: Request,
+    limit: int = Query(60, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    q: str = Query(""),
+):
+    user = await _require_user(request)
+    db = get_store()
+    return await asyncio.to_thread(db.get_history, user["id"], limit=limit, offset=offset, query=q)
+
+
+@app.post("/api/history")
+async def api_record_history(body: HistoryEntryBody, request: Request):
+    user = await _require_user(request)
+    clean_entry = _sanitize_history_payload(
+        video_id=body.videoId,
+        title=body.title,
+        artist=body.artist,
+        album=body.album,
+        thumbnail=body.thumbnail,
+        duration=body.duration,
+        listen_seconds=body.listenSeconds,
+        sound_mode=body.soundMode,
+        played_at=body.playedAt,
+    )
+    db = get_store()
+    saved = await asyncio.to_thread(db.record_history_play, user["id"], clean_entry)
+    return {"entry": saved}
+
+
+@app.post("/api/history/import")
+async def api_import_history(body: HistoryImportBody, request: Request):
+    user = await _require_user(request)
+    sanitized: List[Dict[str, Any]] = []
+    for raw in body.entries[:100]:
+        if not isinstance(raw, dict):
+            continue
+        vid = str(raw.get("videoId") or "").strip()
+        if not VIDEO_ID_RE.fullmatch(vid):
+            continue
+        sanitized.append(
+            _sanitize_history_payload(
+                video_id=vid,
+                title=str(raw.get("title") or "Unknown Track"),
+                artist=str(raw.get("artist") or ""),
+                album=str(raw.get("album") or ""),
+                thumbnail=str(raw.get("thumbnail") or ""),
+                duration=int(raw.get("duration") or 0),
+                listen_seconds=float(raw.get("listenSeconds") or 0),
+                sound_mode=str(raw.get("soundMode") or "normal"),
+                played_at=int(raw.get("playedAt") or raw.get("timestamp") or 0) or None,
+            )
+        )
+    db = get_store()
+    imported = await asyncio.to_thread(db.import_history_batch, user["id"], sanitized)
+    return {"imported": imported}
+
+
+@app.delete("/api/history/{entry_id}")
+async def api_delete_history_entry(entry_id: int, request: Request):
+    user = await _require_user(request)
+    db = get_store()
+    deleted = await asyncio.to_thread(db.delete_history_entry, user["id"], entry_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="History entry not found.")
+    return {"deleted": True}
+
+
+@app.delete("/api/history")
+async def api_clear_history(request: Request):
+    user = await _require_user(request)
+    db = get_store()
+    count = await asyncio.to_thread(db.clear_history, user["id"])
+    return {"cleared": count}
+
+
+@app.get("/api/user/library")
+async def api_get_library(request: Request):
+    user = await _require_user(request)
+    db = get_store()
+    return await asyncio.to_thread(db.get_library_state, user["id"])
+
+
+@app.put("/api/user/library")
+async def api_save_library(body: LibrarySyncBody, request: Request):
+    user = await _require_user(request)
+    clean_state = _sanitize_library_state(body.state)
+    db = get_store()
+    try:
+        updated_at = await asyncio.to_thread(db.save_library_state, user["id"], clean_state)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc))
+    return {"updatedAt": updated_at}
 
 
 # Mount frontend assets

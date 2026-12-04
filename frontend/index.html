@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=28" />
+  <link rel="stylesheet" href="/css/styles.css?v=29" />
 
   <script type="importmap">
     {
@@ -83,12 +83,13 @@
         <button id="tab-discover" class="nav-tab active">Discover</button>
         <button id="tab-playlists" class="nav-tab">Playlists</button>
         <button id="tab-queue" class="nav-tab">Queue (<span id="tab-queue-count">0</span>)</button>
+        <button id="tab-history" class="nav-tab">History</button>
       </div>
 
       <!-- DISCOVER VIEW -->
       <div id="discover-panel" class="sidebar-panel">
         <div class="search-box">
-          <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 14z"/></svg>
+          <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
           <input id="search-input" type="text" placeholder="Search song or paste Spotify / Apple link..." autocomplete="off" />
           <button id="clear-search" class="icon-btn hidden" title="Clear">&times;</button>
           <button id="cmd-k-trigger" class="kbd-hint desktop-only" type="button" title="Quick Command Palette (Cmd/Ctrl + K)">&#8984;K</button>
@@ -181,6 +182,42 @@
         </div>
         <div id="sidebar-queue-list" class="queue-track-list"></div>
       </div>
+
+      <!-- HISTORY VIEW (SIDEBAR) -->
+      <div id="history-sidebar-panel" class="sidebar-panel hidden">
+        <div class="queue-panel-header">
+          <div class="queue-panel-meta">
+            <div class="queue-panel-title">Listening History</div>
+            <div class="history-sync-meta">
+              <span id="history-sync-pill" class="history-sync-pill">Local Browser</span>
+            </div>
+          </div>
+          <button id="history-clear-btn" class="glass-pill queue-pill-btn" title="Clear listening history">Clear</button>
+        </div>
+
+        <div id="history-stats-row" class="history-stats-row">
+          <div class="hist-stat-card">
+            <span class="hist-stat-label">Plays</span>
+            <strong id="hist-stat-plays">0</strong>
+          </div>
+          <div class="hist-stat-card">
+            <span class="hist-stat-label">Time</span>
+            <strong id="hist-stat-time">0m</strong>
+          </div>
+          <div class="hist-stat-card">
+            <span class="hist-stat-label">Top Artist</span>
+            <strong id="hist-stat-artist">--</strong>
+          </div>
+        </div>
+
+        <div class="search-box history-search-box">
+          <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input id="history-search-input" type="text" placeholder="Filter history by song or artist..." autocomplete="off" />
+          <button id="history-search-clear" class="icon-btn hidden" title="Clear filter">&times;</button>
+        </div>
+
+        <div id="history-list" class="track-list history-list"></div>
+      </div>
     </aside>
 
     <main class="stage" id="stage-panel">
@@ -241,6 +278,13 @@
           <button id="immersion-btn" class="glass-pill action-pill desktop-only" title="Enter Cinema Mode">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
             <span class="immersion-text">Cinema</span>
+          </button>
+          <button id="auth-pill-btn" class="glass-pill action-pill auth-pill" type="button" title="Account, History &amp; Cloud Sync">
+            <img id="auth-pill-avatar" class="auth-pill-avatar hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="auth-pill-initials" class="auth-pill-initials hidden">AU</span>
+            <svg id="auth-pill-icon" viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+            <span id="auth-pill-label" class="auth-pill-label">Sign In</span>
+            <span id="auth-sync-dot" class="auth-sync-dot hidden" aria-hidden="true"></span>
           </button>
         </div>
 
@@ -402,7 +446,7 @@
       <span>Lyrics</span>
     </button>
     <button id="mobile-tab-discover" class="mobile-nav-btn" data-target="discover">
-      <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 14z"/></svg>
+      <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
       <span>Explore</span>
     </button>
   </nav>
@@ -753,11 +797,117 @@
     </button>
   </div>
 
+  <!-- Account, Google Auth & Cloud Sync Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card glass-panel auth-modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="auth-modal-title">AURA Account</h3>
+          <p id="auth-modal-sub" class="modal-sub">Sync listening history, playlists &amp; custom lyrics</p>
+        </div>
+        <button id="auth-close-btn" class="icon-btn" aria-label="Close account modal">&times;</button>
+      </div>
+
+      <!-- Guest / Sign-In View -->
+      <div id="auth-guest-view" class="auth-section">
+        <div class="fx-tab-bar auth-mode-tabs" id="auth-mode-tabs" role="tablist">
+          <button type="button" class="fx-tab-btn active" data-auth-mode="login">Sign In</button>
+          <button type="button" class="fx-tab-btn" data-auth-mode="register">Create</button>
+          <button type="button" class="fx-tab-btn" data-auth-mode="pair">Link Device</button>
+        </div>
+
+        <div id="auth-google-wrap" class="auth-google-wrap hidden">
+          <a id="auth-google-btn" class="google-auth-btn" href="/api/auth/google">
+            <svg viewBox="0 0 24 24" class="google-g-icon" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"/>
+              <path fill="#34A853" d="M3.6 7.3l3.2 2.4C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 4.8z"/>
+              <path fill="#FBBC05" d="M12 21.5c2.5 0 4.7-.8 6.3-2.3l-3-2.5c-.8.6-1.9 1-3.3 1-2.5 0-4.7-1.7-5.5-4.1l-3.2 2.5c1.5 3.1 4.7 5.4 8.7 5.4z"/>
+              <path fill="#4285F4" d="M21.1 12.3c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1 2.4-2.1 3.1l3 2.5c1.8-1.6 2.8-4.1 2.8-7.9z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </a>
+          <div id="auth-lan-note" class="auth-lan-note hidden">Google Sign-In requires localhost or HTTPS. On Wi-Fi LAN, use Email or Link Device below.</div>
+          <div class="auth-divider"><span>or</span></div>
+        </div>
+
+        <form id="auth-credentials-form" class="auth-form">
+          <div id="auth-name-group" class="auth-field hidden">
+            <label for="auth-name-input">Display Name</label>
+            <input id="auth-name-input" class="dialog-input" type="text" placeholder="Your name" maxlength="60" autocomplete="name" />
+          </div>
+          <div class="auth-field">
+            <label for="auth-email-input">Email</label>
+            <input id="auth-email-input" class="dialog-input" type="email" placeholder="you@example.com" required autocomplete="email" />
+          </div>
+          <div class="auth-field">
+            <label for="auth-password-input">Password</label>
+            <input id="auth-password-input" class="dialog-input" type="password" placeholder="At least 8 characters" minlength="8" required autocomplete="current-password" />
+          </div>
+          <button id="auth-submit-btn" class="dialog-btn primary auth-submit-btn" type="submit">Sign In</button>
+        </form>
+
+        <form id="auth-pair-form" class="auth-form hidden">
+          <p class="auth-pair-hint">Signed in on another device? Generate a 6-digit Link Code in your desktop Account panel and enter it below.</p>
+          <div class="auth-field">
+            <label for="device-claim-input">6-Digit Pairing Code</label>
+            <input id="device-claim-input" class="dialog-input device-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+          </div>
+          <button id="device-claim-btn" class="dialog-btn primary auth-submit-btn" type="submit">Link This Device</button>
+        </form>
+
+        <p id="auth-error-msg" class="auth-error-msg hidden"></p>
+      </div>
+
+      <!-- Signed-In Profile View -->
+      <div id="auth-profile-view" class="auth-section hidden">
+        <div class="profile-hero-card">
+          <div id="profile-avatar-wrap" class="profile-avatar-wrap">
+            <img id="profile-avatar-img" class="hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="profile-avatar-initials">AU</span>
+          </div>
+          <div class="profile-meta">
+            <div id="profile-display-name" class="profile-display-name">Listener</div>
+            <div id="profile-email" class="profile-email"></div>
+            <span id="profile-provider-badge" class="profile-provider-badge">AURA Account</span>
+          </div>
+        </div>
+
+        <div class="profile-sync-card">
+          <div class="profile-sync-info">
+            <span class="fx-section-title">Cloud Library &amp; History</span>
+            <span id="profile-sync-status" class="profile-sync-status">Synced across devices</span>
+          </div>
+          <button id="profile-sync-now-btn" class="beat-tap-btn" type="button">Sync Now</button>
+        </div>
+
+        <div class="profile-pair-card">
+          <div class="profile-pair-head">
+            <div>
+              <div class="fx-section-title">Link Phone on Wi-Fi</div>
+              <div class="profile-sync-status">Instant 6-digit sign-in for mobile</div>
+            </div>
+            <button id="generate-device-code-btn" class="beat-tap-btn" type="button">Generate Code</button>
+          </div>
+          <div id="device-code-box" class="device-code-box hidden">
+            <span id="device-code-value" class="device-code-value">000000</span>
+            <span id="device-code-ttl" class="device-code-ttl">Valid for 5m</span>
+          </div>
+        </div>
+
+        <div class="profile-actions-grid">
+          <button id="profile-history-btn" class="dialog-btn secondary" type="button">Listening History</button>
+          <button id="auth-logout-btn" class="dialog-btn secondary" type="button">Sign Out</button>
+        </div>
+        <button id="auth-logout-all-btn" class="auth-logout-all-link" type="button">Sign out all devices</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Command Palette (Cmd/Ctrl + K) -->
   <div id="cmd-palette-modal" class="modal-backdrop cmd-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-input">
     <div class="modal-card glass-panel cmd-palette-card">
       <div class="cmd-search-row">
-        <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 14z"/></svg>
+        <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
         <input id="cmd-palette-input" type="text" placeholder="Search tracks, switch Vibes, Sound Modes, or commands..." autocomplete="off" />
         <button id="cmd-palette-close" class="kbd-hint" type="button">ESC</button>
       </div>
@@ -773,9 +923,9 @@
 
   <audio id="audio-player" crossorigin="anonymous" preload="auto"></audio>
   <audio id="audio-player-b" crossorigin="anonymous" preload="auto"></audio>
-  <div id="yt-player-box" style="position:fixed;bottom:0;right:0;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
+  <div id="yt-player-box" style="position:fixed;bottom:0;left:-320px;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=29"></script>
+  <script type="module" src="/js/app.js?v=30"></script>
 </body>
 </html>

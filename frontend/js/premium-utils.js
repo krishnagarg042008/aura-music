@@ -96,6 +96,8 @@ export function buildCommandItems({
     { id: "cinema", kind: "Action", title: "Toggle Cinema Mode", subtitle: "Immersive lyrics view", action: "cinema" },
     { id: "fx-sound", kind: "Action", title: "Open Studio Console (Sound Modes)", subtitle: "Lo-Fi, Slowed + Reverb, EQ", action: "fx-sound" },
     { id: "fx-atmosphere", kind: "Action", title: "Open Beat Sync & Atmosphere", subtitle: "BPM, themes, particles", action: "fx-atmosphere" },
+    { id: "open-history", kind: "Action", title: "View Listening History", subtitle: "Recent plays & listening stats", action: "history" },
+    { id: "open-account", kind: "Action", title: "Account & Cloud Sync", subtitle: "Sign in, Google Auth & link phone", action: "account" },
     { id: "shuffle", kind: "Action", title: "Toggle Shuffle", subtitle: "Shortcut: S", action: "shuffle" },
     { id: "repeat", kind: "Action", title: "Cycle Repeat Mode", subtitle: "Shortcut: R", action: "repeat" },
     { id: "sleep-15", kind: "Timer", title: "Sleep Timer: 15 Minutes", subtitle: "Fade out automatically", action: "sleep-15" },
