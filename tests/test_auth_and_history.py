@@ -1,4 +1,5 @@
 import os
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -7,17 +8,19 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 
+import backend.main as main_mod
 from backend.auth import (
     OAUTH_TX_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     build_google_pkce_auth_url,
     hash_password,
+    resolve_signing_secret,
     sign_payload,
     unsign_payload,
     verify_password,
 )
 from backend.main import app, configure_store
-from backend.storage import AuraStore
+from backend.storage import AuraStore, resolve_default_data_dir
 
 
 class TestAuthPrimitives(unittest.TestCase):
@@ -264,6 +267,75 @@ class TestAuthHistoryAndSyncEndpoints(unittest.TestCase):
             self.assertEqual(me["user"]["email"], "guser@gmail.com")
             self.assertTrue(me["user"]["hasGoogle"])
             self.assertFalse(me["user"]["hasPassword"])
+
+
+class TestServerlessReadOnlyResilience(unittest.TestCase):
+    def test_resolve_default_data_dir_falls_back_on_vercel_and_readonly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            with patch.dict(os.environ, {"VERCEL": "1"}, clear=False):
+                os.environ.pop("AURA_DATA_DIR", None)
+                resolved = resolve_default_data_dir(base_dir=base)
+                self.assertEqual(resolved, Path(tempfile.gettempdir()) / "aura_data")
+
+            if hasattr(os, "geteuid") and os.geteuid() != 0:
+                ro_base = base / "readonly_repo"
+                ro_base.mkdir()
+                os.chmod(ro_base, 0o555)
+                try:
+                    env_clean = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "VERCEL_ENV", "AURA_DATA_DIR")}
+                    with patch.dict(os.environ, env_clean, clear=True):
+                        resolved_ro = resolve_default_data_dir(base_dir=ro_base)
+                        self.assertEqual(resolved_ro, Path(tempfile.gettempdir()) / "aura_data")
+                finally:
+                    os.chmod(ro_base, 0o755)
+
+    def test_app_boots_and_serves_auth_when_db_path_is_readonly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ro_task = root / "ro_task"
+            ro_task.mkdir()
+            temp_fallback_dir = root / "tmp_dir"
+            temp_fallback_dir.mkdir()
+            prev_store = main_mod.store
+            prev_init = main_mod._store_initialized
+            fallback_store = None
+
+            if hasattr(os, "geteuid") and os.geteuid() != 0:
+                os.chmod(ro_task, 0o555)
+            try:
+                with patch("backend.storage.tempfile.gettempdir", return_value=str(temp_fallback_dir)):
+                    fallback_store = AuraStore(db_path=ro_task / "data" / "aura_music.db")
+                    configure_store(fallback_store)
+                    with TestClient(app) as client:
+                        home = client.get("/")
+                        self.assertEqual(home.status_code, 200)
+                        me = client.get("/api/auth/me")
+                        self.assertEqual(me.status_code, 200)
+                        self.assertFalse(me.json()["authenticated"])
+                        reg = client.post(
+                            "/api/auth/register",
+                            json={
+                                "email": "serverless@example.com",
+                                "password": "StrongPassword123",
+                                "displayName": "Vercel User",
+                            },
+                        )
+                        self.assertEqual(reg.status_code, 201)
+                self.assertEqual(len(resolve_signing_secret(ro_task / "data")), 32)
+            finally:
+                if fallback_store is not None:
+                    fallback_store.close()
+                if hasattr(os, "geteuid") and os.geteuid() != 0:
+                    os.chmod(ro_task, 0o755)
+                main_mod.store = prev_store
+                main_mod._store_initialized = prev_init
+
+    def test_lifespan_survives_deferred_db_init_failure(self):
+        with patch("backend.main.get_store", side_effect=RuntimeError("DB temporarily offline")):
+            with TestClient(app) as client:
+                self.assertEqual(client.get("/health").status_code, 200)
+                self.assertEqual(client.get("/").status_code, 200)
 
 
 if __name__ == "__main__":

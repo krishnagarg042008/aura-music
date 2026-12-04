@@ -47,7 +47,7 @@ from backend.auth import (
 from backend.cache import BoundedTTLCache, SingleFlight
 from backend.importer import import_external_url
 from backend.lyrics_engine import fetch_synced_lyrics
-from backend.storage import AuraStore
+from backend.storage import AuraStore, resolve_default_data_dir
 from backend.vibe_engine import (
     VIBE_PROFILES,
     classify_vibe,
@@ -68,7 +68,7 @@ STREAM_FLIGHT = SingleFlight()
 TRENDING_FLIGHT = SingleFlight()
 http_client: Optional[httpx.AsyncClient] = None
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DATA_DIR = resolve_default_data_dir()
 store: Optional[AuraStore] = None
 _store_initialized = False
 _signing_secret: Optional[bytes] = None
@@ -96,7 +96,7 @@ def configure_store(custom_store: AuraStore) -> AuraStore:
 def get_signing_secret() -> bytes:
     global _signing_secret
     if _signing_secret is None:
-        _signing_secret = resolve_signing_secret(DATA_DIR)
+        _signing_secret = resolve_signing_secret(resolve_default_data_dir())
     return _signing_secret
 
 
@@ -215,7 +215,10 @@ def get_http_client() -> httpx.AsyncClient:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     get_http_client()
-    await asyncio.to_thread(get_store)
+    try:
+        await asyncio.to_thread(get_store)
+    except Exception as exc:
+        print(f"[AURA Store] Startup DB init deferred: {exc}")
     yield
     global http_client
     if http_client and not http_client.is_closed:
@@ -238,7 +241,8 @@ async def rate_limit_middleware(request: Request, call_next):
     enabled = os.environ.get("AURA_RATE_LIMIT_ENABLED", "1").lower() not in ("0", "false", "no")
     path = request.url.path
     if enabled and path.startswith("/api/"):
-        client_ip = request.client.host if request.client else "unknown"
+        forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        client_ip = forwarded_for or (request.client.host if request.client else "unknown")
         if path in ("/api/auth/login", "/api/auth/register", "/api/auth/device-claim"):
             bucket, limit = "auth_strict", 15
         elif path.startswith("/api/stream/"):

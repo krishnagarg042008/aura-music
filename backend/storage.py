@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import tempfile
 import threading
 import time
 import uuid
@@ -38,6 +39,39 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _is_dir_writable(target_dir: Path) -> bool:
+    """Probe whether target_dir can be created and written to on this filesystem."""
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        fd, probe_path = tempfile.mkstemp(dir=str(target_dir), prefix=".aura_probe_")
+        os.close(fd)
+        os.unlink(probe_path)
+        return True
+    except OSError:
+        return False
+
+
+def resolve_default_data_dir(base_dir: Optional[Path] = None) -> Path:
+    """Return a writable data directory, falling back to temp storage on serverless/read-only hosts."""
+    env_dir = os.environ.get("AURA_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+
+    is_serverless = bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("VERCEL_ENV")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        or os.environ.get("NOW_REGION")
+    )
+    if not is_serverless:
+        repo_root = base_dir if base_dir is not None else Path(__file__).resolve().parent.parent
+        local_dir = repo_root / "data"
+        if _is_dir_writable(local_dir):
+            return local_dir
+
+    return Path(tempfile.gettempdir()) / "aura_data"
+
+
 class AuraStore:
     """Thread-safe unified database store supporting SQLite (default) and PostgreSQL."""
 
@@ -54,12 +88,26 @@ class AuraStore:
             self.db_path: Optional[Path] = Path(db_path)
         else:
             env_path = os.environ.get("AURA_DB_PATH", "").strip()
-            default_dir = Path(__file__).resolve().parent.parent / "data"
-            self.db_path = Path(env_path) if env_path else (default_dir / "aura_music.db")
+            self.db_path = Path(env_path) if env_path else (resolve_default_data_dir() / "aura_music.db")
 
         self._lock = threading.RLock()
         self._conn: Any = None
         self._psycopg: Any = None
+
+    def _open_sqlite(self, target_path: Path) -> sqlite3.Connection:
+        path_str = str(target_path)
+        if path_str != ":memory:":
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path_str, check_same_thread=False, timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        if path_str != ":memory:":
+            try:
+                conn.execute("PRAGMA journal_mode = WAL;")
+                conn.execute("PRAGMA synchronous = NORMAL;")
+            except sqlite3.Error:
+                pass
+        return conn
 
     def _connect(self) -> Any:
         if self._conn is not None:
@@ -77,20 +125,44 @@ class AuraStore:
             return conn
 
         assert self.db_path is not None
-        path_str = str(self.db_path)
-        if path_str != ":memory:":
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path_str, check_same_thread=False, timeout=15.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        if path_str != ":memory:":
-            conn.execute("PRAGMA journal_mode = WAL;")
-            conn.execute("PRAGMA synchronous = NORMAL;")
-        self._conn = conn
-        return conn
+        candidates: List[Path] = [self.db_path]
+        if str(self.db_path) != ":memory:":
+            tmp_fallback = Path(tempfile.gettempdir()) / "aura_data" / "aura_music.db"
+            if tmp_fallback != self.db_path:
+                candidates.append(tmp_fallback)
+            candidates.append(Path(":memory:"))
+
+        last_exc: Optional[Exception] = None
+        for candidate in candidates:
+            try:
+                conn = self._open_sqlite(candidate)
+                self.db_path = candidate
+                self._conn = conn
+                return conn
+            except (OSError, sqlite3.Error) as exc:
+                last_exc = exc
+                continue
+
+        assert last_exc is not None
+        raise last_exc
 
     def _adapt_sql(self, sql: str) -> str:
         return sql.replace("?", "%s") if self.is_postgres else sql
+
+    def _rollback_quietly(self, conn: Any, exc: Optional[Exception] = None) -> None:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        if self.is_postgres and (
+            getattr(conn, "closed", False)
+            or (exc is not None and exc.__class__.__name__ in ("OperationalError", "InterfaceError"))
+        ):
+            try:
+                conn.close()
+            except Exception:
+                pass
+            self._conn = None
 
     def _row_to_dict(self, cur: Any, row: Any) -> Optional[Dict[str, Any]]:
         if row is None:
@@ -102,60 +174,42 @@ class AuraStore:
         cols = [d[0] for d in cur.description]
         return {cols[i]: row[i] for i in range(len(cols))}
 
-    def _exec_fetchall(self, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
+    def _run_query(self, sql: str, params: Sequence[Any], extractor: Callable[[Any], Any]) -> Any:
         with self._lock:
             conn = self._connect()
             cur = conn.cursor()
             try:
                 cur.execute(self._adapt_sql(sql), params)
-                rows = cur.fetchall()
-                cols = [d[0] for d in (cur.description or [])]
-                out: List[Dict[str, Any]] = []
-                for row in rows:
-                    if isinstance(row, sqlite3.Row):
-                        out.append({k: row[k] for k in row.keys()})
-                    elif isinstance(row, dict):
-                        out.append(dict(row))
-                    else:
-                        out.append({cols[i]: row[i] for i in range(len(cols))})
-                conn.commit()
-                return out
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                cur.close()
-
-    def _exec_fetchone(self, sql: str, params: Sequence[Any] = ()) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            conn = self._connect()
-            cur = conn.cursor()
-            try:
-                cur.execute(self._adapt_sql(sql), params)
-                row = cur.fetchone()
-                result = self._row_to_dict(cur, row)
+                result = extractor(cur)
                 conn.commit()
                 return result
-            except Exception:
-                conn.rollback()
+            except Exception as exc:
+                self._rollback_quietly(conn, exc)
                 raise
             finally:
                 cur.close()
 
+    def _exec_fetchall(self, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
+        def _extract_all(cur: Any) -> List[Dict[str, Any]]:
+            rows = cur.fetchall()
+            cols = [d[0] for d in (cur.description or [])]
+            out: List[Dict[str, Any]] = []
+            for row in rows:
+                if isinstance(row, sqlite3.Row):
+                    out.append({k: row[k] for k in row.keys()})
+                elif isinstance(row, dict):
+                    out.append(dict(row))
+                else:
+                    out.append({cols[i]: row[i] for i in range(len(cols))})
+            return out
+
+        return self._run_query(sql, params, _extract_all)
+
+    def _exec_fetchone(self, sql: str, params: Sequence[Any] = ()) -> Optional[Dict[str, Any]]:
+        return self._run_query(sql, params, lambda cur: self._row_to_dict(cur, cur.fetchone()))
+
     def _exec_run(self, sql: str, params: Sequence[Any] = ()) -> int:
-        with self._lock:
-            conn = self._connect()
-            cur = conn.cursor()
-            try:
-                cur.execute(self._adapt_sql(sql), params)
-                rc = cur.rowcount if cur.rowcount is not None else 0
-                conn.commit()
-                return rc
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                cur.close()
+        return self._run_query(sql, params, lambda cur: cur.rowcount if cur.rowcount is not None else 0)
 
     def init_schema(self) -> None:
         id_pk = "BIGSERIAL PRIMARY KEY" if self.is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
