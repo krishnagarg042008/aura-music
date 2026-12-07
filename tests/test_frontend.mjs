@@ -51,6 +51,20 @@ import {
   normalizeSnowMode,
   stepSnowFlake,
 } from "../frontend/js/snow.js";
+import {
+  LYRICS_STYLES,
+  buildAerialMotes,
+  buildConstellationEdges,
+  buildConstellationGroups,
+  buildConstellationStars,
+  computeAerialMotion,
+  computeConstellationOffset,
+  computeWordStarOffsetY,
+  formatTerminalTimestamp,
+  layoutConstellationStars,
+  normalizeLyricsStyle,
+} from "../frontend/js/lyrics-fx.js";
+import { LyricsEngine } from "../frontend/js/lyrics.js";
 
 test("parseClientLrc parses standard LRC and skips metadata headers", () => {
   const raw = [
@@ -523,4 +537,285 @@ test("winter snow engine normalizes modes, scales density, steps flakes, and exp
   const snowCmds = buildCommandItems({ query: "winter snow" });
   assert.ok(snowCmds.some((c) => c.action === "snow-toggle"));
   assert.ok(snowCmds.some((c) => c.action === "winter-snow" && c.payload === "blizzard"));
+});
+
+test("lyrics-fx normalizes styles, formats terminal timestamps, and computes constellation/aerial geometry", () => {
+  assert.equal(normalizeLyricsStyle(undefined), "kinetic");
+  assert.equal(normalizeLyricsStyle("TERMINAL"), "terminal");
+  assert.equal(normalizeLyricsStyle("cli"), "terminal");
+  assert.equal(normalizeLyricsStyle("star-constellation"), "constellation");
+  assert.equal(normalizeLyricsStyle("floating"), "aerial");
+  assert.equal(normalizeLyricsStyle("unknown", "aerial"), "aerial");
+  assert.equal(Object.keys(LYRICS_STYLES).length, 4);
+
+  assert.equal(formatTerminalTimestamp(-1), "--:--.--");
+  assert.equal(formatTerminalTimestamp(0), "00:00.00");
+  assert.equal(formatTerminalTimestamp(72.45), "01:12.45");
+
+  const offsets = [0, 1, 2, 3, 4, 5].map((i) => computeConstellationOffset(i, 76));
+  assert.ok(offsets.every((v) => v >= 0 && v <= 76));
+  assert.ok(new Set(offsets).size >= 4);
+
+  const wordYOffsets = [0, 1, 2, 3, 4].map((w) => computeWordStarOffsetY(1, w, 6));
+  assert.ok(wordYOffsets.every((v) => v >= -6 && v <= 6));
+  assert.ok(new Set(wordYOffsets).size >= 4);
+
+  const groups = buildConstellationGroups([
+    {
+      text: "One two three four",
+      start: 1,
+      end: 4,
+      words: [
+        { text: "One", start: 1, end: 1.7 },
+        { text: "two", start: 1.7, end: 2.4 },
+        { text: "three", start: 2.4, end: 3.1 },
+        { text: "four", start: 3.1, end: 4 },
+      ],
+    },
+    {
+      text: "Five six seven eight",
+      start: 4.1,
+      end: 7,
+      words: [
+        { text: "Five", start: 4.1, end: 4.8 },
+        { text: "six", start: 4.8, end: 5.5 },
+        { text: "seven", start: 5.5, end: 6.2 },
+        { text: "eight", start: 6.2, end: 7 },
+      ],
+    },
+    {
+      text: "Nine ten eleven twelve",
+      start: 7.1,
+      end: 10,
+      words: [
+        { text: "Nine", start: 7.1, end: 7.8 },
+        { text: "ten", start: 7.8, end: 8.5 },
+        { text: "eleven", start: 8.5, end: 9.2 },
+        { text: "twelve", start: 9.2, end: 10 },
+      ],
+    },
+  ], 10);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].words.length, 8);
+  assert.equal(groups[1].words.length, 4);
+
+  const skyPts = layoutConstellationStars(8, 600, 500, 1);
+  assert.equal(skyPts.length, 8);
+  assert.ok(skyPts.every((p) => p.x >= 70 && p.x <= 530 && p.y >= 50 && p.y <= 410));
+  const skyEdges = buildConstellationEdges(skyPts);
+  assert.ok(skyEdges.some((e) => e.isPrimary && e.from === 0 && e.to === 1));
+  assert.ok(skyEdges.some((e) => !e.isPrimary));
+
+  const motion = computeAerialMotion(3);
+  assert.ok(motion.laneOffsetPct >= 0 && motion.laneOffsetPct <= 13);
+  assert.ok(motion.bobAmpPx > 0);
+  assert.ok(motion.durationSec >= 4.6);
+  assert.ok(motion.delaySec <= 0);
+
+  const stars = buildConstellationStars(600, 500, 40, () => 0.5);
+  assert.equal(stars.length, 40);
+  assert.ok(stars[0].x >= 0 && stars[0].x <= 600);
+
+  const motes = buildAerialMotes(600, 500, 24, () => 0.5);
+  assert.equal(motes.length, 24);
+  assert.ok(motes[0].vy < 0);
+
+  const styleCmds = buildCommandItems({
+    query: "constellation",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+    currentLyricsStyleId: "kinetic",
+  });
+  assert.ok(styleCmds.some((c) => c.action === "lyrics-style" && c.payload === "constellation"));
+
+  const termCmds = buildCommandItems({
+    query: "terminal",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+  });
+  assert.ok(termCmds.some((c) => c.action === "lyrics-style" && c.payload === "terminal"));
+
+  const aerialCmds = buildCommandItems({
+    query: "aerial",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+  });
+  assert.ok(aerialCmds.some((c) => c.action === "lyrics-style" && c.payload === "aerial"));
+});
+
+function createMockElement(tagName = "div") {
+  const el = {
+    tagName: tagName.toUpperCase(),
+    className: "",
+    textContent: "",
+    children: [],
+    parentNode: null,
+    style: {
+      props: {},
+      setProperty(k, v) {
+        this.props[k] = String(v);
+      },
+    },
+    attributes: {},
+    setAttribute(k, v) {
+      this.attributes[k] = String(v);
+    },
+    getAttribute(k) {
+      return this.attributes[k];
+    },
+    classList: {
+      set: new Set(),
+      add(...cls) {
+        cls.forEach((c) => this.set.add(c));
+      },
+      remove(...cls) {
+        cls.forEach((c) => this.set.delete(c));
+      },
+      toggle(c, force) {
+        if (force === undefined) {
+          if (this.set.has(c)) this.set.delete(c);
+          else this.set.add(c);
+        } else if (force) {
+          this.set.add(c);
+        } else {
+          this.set.delete(c);
+        }
+      },
+      contains(c) {
+        return this.set.has(c);
+      },
+    },
+    appendChild(child) {
+      if (child.isFragment) {
+        child.children.forEach((c) => el.appendChild(c));
+        return child;
+      }
+      child.remove?.();
+      child.parentNode = el;
+      el.children.push(child);
+      return child;
+    },
+    prepend(child) {
+      child.remove?.();
+      child.parentNode = el;
+      el.children.unshift(child);
+    },
+    before(node) {
+      if (!el.parentNode) return;
+      node.remove?.();
+      const idx = el.parentNode.children.indexOf(el);
+      if (idx >= 0) {
+        node.parentNode = el.parentNode;
+        el.parentNode.children.splice(idx, 0, node);
+      }
+    },
+    after(node) {
+      if (!el.parentNode) return;
+      node.remove?.();
+      const idx = el.parentNode.children.indexOf(el);
+      if (idx >= 0) {
+        node.parentNode = el.parentNode;
+        el.parentNode.children.splice(idx + 1, 0, node);
+      }
+    },
+    remove() {
+      if (!el.parentNode) return;
+      const idx = el.parentNode.children.indexOf(el);
+      if (idx >= 0) el.parentNode.children.splice(idx, 1);
+      el.parentNode = null;
+    },
+    addEventListener() {},
+    scrollTo() {},
+    set innerHTML(val) {
+      if (val === "") el.children = [];
+    },
+  };
+  return el;
+}
+
+test("LyricsEngine switches between Terminal, Constellation, and Aerial styles cleanly", () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    hidden: true,
+    createElement: (tag) => createMockElement(tag),
+    createDocumentFragment: () => ({ isFragment: true, children: [], appendChild(c) { this.children.push(c); } }),
+  };
+
+  try {
+    const viewport = createMockElement("div");
+    viewport.clientHeight = 400;
+    viewport.scrollTop = 0;
+    const container = createMockElement("div");
+    const engine = new LyricsEngine(viewport, container, () => {});
+
+    const sample = {
+      synced: true,
+      word_native: true,
+      lines: [
+        {
+          text: "Stars across the sky",
+          start: 10.0,
+          end: 13.0,
+          words: [
+            { text: "Stars", start: 10.0, end: 11.0 },
+            { text: "across", start: 11.0, end: 12.0 },
+            { text: "sky", start: 12.0, end: 13.0 },
+          ],
+        },
+        {
+          text: "Floating weightless high",
+          start: 14.0,
+          end: 17.0,
+          words: [
+            { text: "Floating", start: 14.0, end: 15.5 },
+            { text: "high", start: 15.5, end: 17.0 },
+          ],
+        },
+      ],
+    };
+
+    engine.load(sample);
+    assert.equal(engine.displayStyle, "kinetic");
+    assert.equal(container.getAttribute("data-lyrics-style"), "kinetic");
+
+    // Terminal mode renders timestamp prefix, body, and places cursor next to active word
+    engine.setDisplayStyle("terminal", 11.4);
+    assert.equal(engine.displayStyle, "terminal");
+    assert.equal(container.getAttribute("data-lyrics-style"), "terminal");
+    assert.equal(engine.lineNodes[0].className, "lyric-line lyric-line--terminal");
+    assert.equal(engine.lineNodes[0].children[0].children[0].textContent, "00:10.00");
+    assert.equal(engine.activeLineIdx, 0);
+    assert.equal(engine.activeWordIdx, 1);
+    const bodyChildren = engine.lineBodyNodes[0].children;
+    const cursorIdx = bodyChildren.indexOf(engine.termCursorEl);
+    assert.equal(cursorIdx, 2); // Placed right after 2nd word ("across")
+
+    // Constellation mode renders 2D Sky Stage with progressive word-by-word star groups
+    engine.setDisplayStyle("constellation", 14.4);
+    assert.equal(engine.displayStyle, "constellation");
+    assert.equal(engine.isConstellationSkyActive(), true);
+    assert.equal(engine.activeConstellationGroupIdx, 0);
+    assert.equal(engine.constellationWordNodes.length, 5);
+    assert.equal(engine.revealedConstellationWordIdx, 3);
+    assert.equal(engine.activeConstellationWordIdx, 3);
+    assert.equal(engine.constellationWordNodes[3].classList.contains("is-active"), true);
+    assert.equal(engine.constellationWordNodes[0].classList.contains("is-past"), true);
+    assert.equal(engine.constellationWordNodes[4].classList.contains("is-revealed"), false);
+    assert.equal(engine.activeLineIdx, 1);
+    assert.equal(engine.activeWordIdx, 0);
+
+    // Entering selection mode temporarily exposes selectable lines for Share Card
+    engine.setSelectionMode(true);
+    assert.equal(engine.isConstellationSkyActive(), false);
+    assert.equal(engine.lineNodes.length, 2);
+    engine.setSelectionMode(false);
+    assert.equal(engine.isConstellationSkyActive(), true);
+
+    // Aerial floating mode renders floating inner wrapper and motion CSS variables
+    engine.setDisplayStyle("aerial", 14.4);
+    assert.equal(engine.displayStyle, "aerial");
+    assert.equal(engine.lineNodes[1].children[0].className, "lyric-aerial-inner");
+    assert.ok(engine.lineNodes[1].style.props["--aerial-x"]);
+    assert.ok(engine.lineNodes[1].style.props["--aerial-dur"]);
+    assert.equal(engine.activeLineIdx, 1);
+  } finally {
+    globalThis.document = prevDoc;
+  }
 });

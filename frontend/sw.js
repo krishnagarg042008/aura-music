@@ -1,4 +1,4 @@
-const CACHE_NAME = "aura-music-shell-v17";
+const CACHE_NAME = "aura-music-shell-v18";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   "/js/scene3d.js",
   "/js/snow.js",
   "/js/lyrics.js",
+  "/js/lyrics-fx.js",
   "/js/transliterate.js",
   "/js/lrc-utils.js",
   "/js/premium-utils.js",

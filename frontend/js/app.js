@@ -10,7 +10,13 @@ import {
   mapYoutubeRate,
   normalizeSoundFx,
 } from "./audio-fx.js?v=1";
-import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=20";
+import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=21";
+import {
+  LYRICS_STYLES,
+  LyricsFxOverlay,
+  formatTerminalTimestamp,
+  normalizeLyricsStyle,
+} from "./lyrics-fx.js";
 import { buildShuffledQueue, detectExternalMusicUrl, isLocalOrLanHostname, parseClientLrc } from "./lrc-utils.js?v=21";
 import {
   MOOD_EXPLORE_CHIPS,
@@ -19,7 +25,7 @@ import {
   detectSwipeGesture,
   formatSleepCountdown,
   recordPlayEntry,
-} from "./premium-utils.js?v=3";
+} from "./premium-utils.js?v=4";
 import {
   computeLocalHistoryStats,
   formatListenDuration,
@@ -252,6 +258,7 @@ const coverHaloCanvas = document.getElementById("cover-halo-canvas");
 const coverHaloCtx = coverHaloCanvas ? coverHaloCanvas.getContext("2d") : null;
 const visIntensityPills = document.getElementById("vis-intensity-pills");
 const themeSkinPills = document.getElementById("theme-skin-pills");
+const lyricsStylePills = document.getElementById("lyrics-style-pills");
 const pastelBgPills = document.getElementById("pastel-bg-pills");
 const winterSnowPills = document.getElementById("winter-snow-pills");
 const snowCanvas = document.getElementById("snow-canvas");
@@ -272,6 +279,18 @@ const beatAutoBtn = document.getElementById("beat-auto-btn");
 
 const scriptToggleBtn = document.getElementById("script-toggle-btn");
 const pasteLrcBtn = document.getElementById("paste-lrc-btn");
+const lyricStyleMenuWrap = document.getElementById("lyric-style-menu-wrap");
+const lyricStyleBtn = document.getElementById("lyric-style-btn");
+const lyricStyleBtnLabel = document.getElementById("lyric-style-btn-label");
+const lyricStylePopover = document.getElementById("lyric-style-popover");
+const lyricStylePopoverOptions = document.getElementById("lyric-style-popover-options");
+const lyricsViewCol = document.getElementById("lyrics-view-col");
+const lyricsViewportEl = document.getElementById("lyrics-viewport");
+const lyricsFxCanvas = document.getElementById("lyrics-fx-canvas");
+const lyricsTerminalBar = document.getElementById("lyrics-terminal-bar");
+const lyricsTermPath = document.getElementById("lyrics-term-path");
+const lyricsTermSync = document.getElementById("lyrics-term-sync");
+const lyricsTermClock = document.getElementById("lyrics-term-clock");
 const lyricCardBtn = document.getElementById("lyric-card-btn");
 const lyricCardBar = document.getElementById("lyric-card-bar");
 const lyricCardCount = document.getElementById("lyric-card-count");
@@ -360,6 +379,7 @@ function loadPrefs() {
     autoRadio: true,
     visualIntensity: "balanced",
     themeSkin: "default",
+    lyricsStyle: "kinetic",
     pastelBg: "off",
     winterSnow: "gentle",
     animeSilhouette: null,
@@ -451,7 +471,7 @@ const scene3D = new VibeScene3D(document.getElementById("bg-canvas"));
 const snowOverlay = new WinterSnowOverlay(snowCanvas);
 const beatEngine = new BeatEngine();
 const lyricsEngine = new LyricsEngine(
-  document.getElementById("lyrics-viewport"),
+  lyricsViewportEl,
   document.getElementById("lyrics-container"),
   (seconds) => seekToSeconds(seconds),
   (selectedLines) => {
@@ -463,6 +483,12 @@ const lyricsEngine = new LyricsEngine(
       generateCardBtn.disabled = count === 0;
     }
   }
+);
+const lyricsFxOverlay = new LyricsFxOverlay(
+  lyricsFxCanvas,
+  lyricsViewCol,
+  lyricsViewportEl,
+  lyricsEngine
 );
 
 let ytClockTrackId = "";
@@ -542,6 +568,7 @@ function setMobileView(view) {
 
   if (view === "lyrics") {
     lyricsEngine.update(getCurrentPlaybackTime());
+    lyricsFxOverlay.resize();
   }
 }
 
@@ -1806,6 +1833,7 @@ function syncAudioFxUI() {
   themeSkinPills?.querySelectorAll(".skin-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.skin === (prefs.themeSkin || "default"));
   });
+  syncLyricsStyleUI(normalizeLyricsStyle(prefs.lyricsStyle));
   pastelBgPills?.querySelectorAll(".pastel-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.pastel === (prefs.pastelBg || "off"));
   });
@@ -1847,6 +1875,7 @@ function applyVisualPreferences() {
     : "off";
   const isBrightCanvas = skin !== "pastel" && ["daydream", "peach", "ghibli"].includes(pastelBg);
   const winterSnow = normalizeSnowMode(prefs.winterSnow);
+  const lyricsStyle = normalizeLyricsStyle(prefs.lyricsStyle);
   const particlesEnabled = prefs.particlesEnabled !== false;
   const albumBackdrop = prefs.albumBackdrop !== false;
   const spectrumHalo = prefs.spectrumHalo !== false;
@@ -1860,12 +1889,23 @@ function applyVisualPreferences() {
   document.body.setAttribute("data-pastel-bg", pastelBg);
   document.body.setAttribute("data-bright-bg", String(isBrightCanvas));
   document.body.setAttribute("data-winter-snow", winterSnow);
+  document.body.setAttribute("data-lyrics-style", lyricsStyle);
   scene3D.setVisualOptions({ intensity, particlesEnabled, skin, pastelBg });
   snowOverlay.setOptions({
     mode: winterSnow,
     intensity,
     brightMode: skin === "pastel" || isBrightCanvas,
   });
+  lyricsEngine.setDisplayStyle(lyricsStyle, getCurrentPlaybackTime());
+  lyricsFxOverlay.setOptions({
+    style: lyricsStyle,
+    intensity,
+    beatSync,
+    brightMode: skin === "pastel",
+  });
+  lyricsTerminalBar?.classList.toggle("hidden", lyricsStyle !== "terminal");
+  syncLyricsStyleUI(lyricsStyle);
+  updateTerminalTelemetry(getCurrentPlaybackTime());
 
   if (animeSilhouetteLayer) {
     animeSilhouetteLayer.classList.toggle("hidden", !showSilhouette);
@@ -2075,6 +2115,96 @@ themeSkinPills?.addEventListener("click", (e) => {
   savePrefs();
   applyVisualPreferences();
   syncAudioFxUI();
+});
+
+let lastTerminalPathKey = "";
+let lastTerminalSyncKey = "";
+let lastTerminalClockKey = "";
+
+function syncLyricsStyleUI(styleId) {
+  const meta = LYRICS_STYLES[styleId] || LYRICS_STYLES.kinetic;
+  if (lyricStyleBtnLabel) {
+    lyricStyleBtnLabel.textContent = `Style: ${meta.shortLabel}`;
+  }
+  lyricStyleBtn?.classList.toggle("active", styleId !== "kinetic");
+  lyricStylePopoverOptions?.querySelectorAll(".lyric-style-option").forEach((btn) => {
+    const isMatch = btn.dataset.lyricsStyle === styleId;
+    btn.classList.toggle("active", isMatch);
+    btn.setAttribute("aria-checked", isMatch ? "true" : "false");
+  });
+  lyricsStylePills?.querySelectorAll(".lyric-style-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.lyricsStyle === styleId);
+  });
+}
+
+function updateTerminalTelemetry(curTime = 0) {
+  if (normalizeLyricsStyle(prefs.lyricsStyle) !== "terminal") return;
+  const rawTitle = (currentTrack?.title || "stream")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 28) || "stream";
+  const pathText = currentTrack
+    ? `~/lyrics$ stream "${rawTitle}"`
+    : "~/lyrics$ awaiting --track";
+  if (lyricsTermPath && pathText !== lastTerminalPathKey) {
+    lastTerminalPathKey = pathText;
+    lyricsTermPath.textContent = pathText;
+  }
+
+  const syncRaw = (syncBadge?.textContent || "IDLE").trim();
+  const totalLines = lyricsEngine.lines.length;
+  const activeLn = lyricsEngine.activeLineIdx >= 0 ? lyricsEngine.activeLineIdx + 1 : 0;
+  const syncText = totalLines > 0 && activeLn > 0
+    ? `${syncRaw} · ${String(activeLn).padStart(2, "0")}/${String(totalLines).padStart(2, "0")}`
+    : syncRaw;
+  if (lyricsTermSync && syncText !== lastTerminalSyncKey) {
+    lastTerminalSyncKey = syncText;
+    lyricsTermSync.textContent = syncText;
+  }
+
+  const clockText = formatTerminalTimestamp(Math.max(0, Number(curTime) || 0));
+  if (lyricsTermClock && clockText !== lastTerminalClockKey) {
+    lastTerminalClockKey = clockText;
+    lyricsTermClock.textContent = clockText;
+  }
+}
+
+function setLyricsStyle(style, showFeedback = false) {
+  const nextStyle = normalizeLyricsStyle(style);
+  prefs.lyricsStyle = nextStyle;
+  savePrefs();
+  applyVisualPreferences();
+  syncAudioFxUI();
+  if (showFeedback) {
+    showToast(`Lyrics Style: ${LYRICS_STYLES[nextStyle]?.label || "Classic"}`);
+  }
+}
+
+lyricsStylePills?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".lyric-style-btn");
+  if (!btn) return;
+  setLyricsStyle(btn.dataset.lyricsStyle, true);
+});
+
+lyricStyleBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  if (!lyricStylePopover) return;
+  const shouldOpen = lyricStylePopover.classList.contains("hidden");
+  closeHeaderPopovers();
+  if (shouldOpen) {
+    lyricStylePopover.classList.remove("hidden");
+    lyricStyleBtn.setAttribute("aria-expanded", "true");
+    lyricStyleBtn.classList.add("open");
+    if (isCinemaMode) resetCinemaInactivity();
+  }
+});
+
+lyricStylePopoverOptions?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".lyric-style-option");
+  if (!btn) return;
+  setLyricsStyle(btn.dataset.lyricsStyle, true);
+  closeHeaderPopovers();
 });
 
 pastelBgPills?.addEventListener("click", (e) => {
@@ -3180,6 +3310,11 @@ function setCardSelectionUI(enabled) {
   lyricCardBtn?.classList.toggle("active", enabled);
   lyricCardBar?.classList.toggle("hidden", !enabled);
   lyricsTools?.classList.toggle("hidden", enabled);
+  if (enabled) {
+    closeHeaderPopovers();
+  } else {
+    lyricsEngine.update(getCurrentPlaybackTime());
+  }
 }
 
 lyricCardBtn?.addEventListener("click", () => {
@@ -3602,6 +3737,7 @@ volumeBar.addEventListener("input", () => {
 const HEADER_POPOVERS = [
   [vibePopover, vibeTrigger],
   [syncPopover, syncTrigger],
+  [lyricStylePopover, lyricStyleBtn],
 ];
 
 function closeHeaderPopovers() {
@@ -3814,7 +3950,11 @@ contextMenu?.addEventListener("click", (e) => {
 });
 
 window.addEventListener("click", (e) => {
-  if (!e.target.closest("#vibe-menu-wrap") && !e.target.closest("#sync-menu-wrap")) {
+  if (
+    !e.target.closest("#vibe-menu-wrap") &&
+    !e.target.closest("#sync-menu-wrap") &&
+    !e.target.closest("#lyric-style-menu-wrap")
+  ) {
     closeHeaderPopovers();
   }
   if (contextMenu && !contextMenu.classList.contains("hidden")) {
@@ -3875,8 +4015,10 @@ function renderCommandPalette() {
     playlists,
     vibes: Object.values(VIBE_PRESETS),
     soundModes: Object.values(SOUND_MODE_PRESETS),
+    lyricsStyles: Object.values(LYRICS_STYLES),
     currentVibeId,
     currentSoundModeId: fxMatch,
+    currentLyricsStyleId: normalizeLyricsStyle(prefs.lyricsStyle),
     pipSupported: "documentPictureInPicture" in window,
   });
   cmdRenderedItems = items;
@@ -4001,6 +4143,10 @@ function executeCommandItem(item) {
       if (!preset) break;
       applyVibe(preset, false);
       showToast(`Vibe: ${preset.label}`);
+      break;
+    }
+    case "lyrics-style": {
+      setLyricsStyle(item.payload, true);
       break;
     }
     case "playlist":
@@ -4274,7 +4420,11 @@ window.addEventListener("keydown", (e) => {
 
   if (e.key === "Escape" || e.code === "Escape") {
     if (cmdPaletteModal && !cmdPaletteModal.classList.contains("hidden")) { closeCommandPalette(); return; }
-    if ((vibePopover && !vibePopover.classList.contains("hidden")) || (syncPopover && !syncPopover.classList.contains("hidden"))) {
+    if (
+      (vibePopover && !vibePopover.classList.contains("hidden")) ||
+      (syncPopover && !syncPopover.classList.contains("hidden")) ||
+      (lyricStylePopover && !lyricStylePopover.classList.contains("hidden"))
+    ) {
       closeHeaderPopovers();
       return;
     }
@@ -4416,6 +4566,9 @@ function mainLoop(now) {
 
   const hasAnalyser = !isUsingYTPlayer && Boolean(analyser && freqData && freqData.length >= 16);
   const currentRate = getActivePlaybackRate();
+  let frameHigh = 0;
+  let frameBeatPulse = 0;
+  let frameDownbeat = 0;
 
   if (isPlaying) {
     let bNorm = 0;
@@ -4465,6 +4618,9 @@ function mainLoop(now) {
 
     const beatPulse = beatState.pulse;
     const downbeat = beatState.downbeat;
+    frameHigh = hNorm;
+    frameBeatPulse = beatPulse;
+    frameDownbeat = downbeat;
     scene3D.updateAudio(bNorm, mNorm, hNorm, beatPulse, downbeat, beatState.phase);
     snowOverlay.updateAudio(bNorm, hNorm, beatPulse);
     applyBeatCssVars(beatPulse, downbeat, beatState.bpm);
@@ -4545,6 +4701,17 @@ function mainLoop(now) {
 
   if (Number.isFinite(curTime) && (curTime > 0 || isPlaying)) {
     lyricsEngine.update(curTime);
+  }
+  updateTerminalTelemetry(Number.isFinite(curTime) ? curTime : 0);
+  if (!document.hidden) {
+    lyricsFxOverlay.render(now, {
+      bass: isPlaying ? smoothBass : 0,
+      mid: isPlaying ? smoothMid : 0,
+      high: frameHigh,
+      beatPulse: frameBeatPulse,
+      downbeat: frameDownbeat,
+      isPlaying,
+    });
   }
   syncPiPLyric();
 }

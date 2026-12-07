@@ -15,9 +15,9 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=30" />
+  <link rel="stylesheet" href="/css/styles.css?v=31" />
 
   <script type="importmap">
     {
@@ -33,7 +33,7 @@
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced" data-winter-snow="gentle">
+<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced" data-winter-snow="gentle" data-lyrics-style="kinetic">
   <canvas id="bg-canvas"></canvas>
   <div id="ambient-cover-layer" class="ambient-cover-layer" aria-hidden="true">
     <img id="ambient-cover-img" alt="" referrerpolicy="no-referrer" />
@@ -389,12 +389,60 @@
         </section>
 
         <section class="lyrics-col" id="lyrics-view-col">
+          <canvas id="lyrics-fx-canvas" class="lyrics-fx-canvas hidden" aria-hidden="true"></canvas>
+
           <div class="lyrics-mobile-header mobile-only">
             <button id="lyrics-back-btn" class="lyrics-back-btn glass-pill">&larr; Player</button>
             <span class="lyrics-mobile-title">Live Lyrics</span>
           </div>
 
           <div class="lyrics-tools" id="lyrics-tools">
+            <div class="lyric-style-menu-wrap" id="lyric-style-menu-wrap">
+              <button id="lyric-style-btn" class="lyrics-tool-pill glass-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Switch lyrics display style">
+                <span id="lyric-style-btn-label">Style: Classic</span>
+              </button>
+              <div id="lyric-style-popover" class="lyric-style-popover glass-panel hidden" role="menu" aria-label="Lyrics Display Style">
+                <div class="popover-header-row">
+                  <span class="popover-title">Lyrics Style</span>
+                </div>
+                <div class="lyric-style-options" id="lyric-style-popover-options">
+                  <button type="button" class="lyric-style-option active" data-lyrics-style="kinetic" role="menuitemradio" aria-checked="true">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Classic</strong>
+                      <small>Word-synced karaoke glow</small>
+                    </span>
+                  </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="terminal" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon mono" aria-hidden="true">&gt;_</span>
+                    <span class="lyric-style-meta">
+                      <strong>Terminal</strong>
+                      <small>Live phosphor CLI stream</small>
+                    </span>
+                  </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="constellation" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 12l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9.9-2.6zM5 15l.7 1.8L7.5 17.5l-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7L5 15z"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Constellation</strong>
+                      <small>Connected star map sky</small>
+                    </span>
+                  </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="aerial" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 10.5C6.5 8.5 9.5 8.5 12 10.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2zm0 5C6.5 13.5 9.5 13.5 12 15.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2z"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Aerial Floating</strong>
+                      <small>Weightless drifting verse</small>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
             <button id="script-toggle-btn" class="lyrics-tool-pill glass-pill hidden" title="Toggle Hinglish / Dual-Script display">Hinglish</button>
             <button id="paste-lrc-btn" class="lyrics-tool-pill glass-pill" title="Paste custom LRC or plain lyrics">Paste LRC</button>
             <button id="lyric-card-btn" class="lyrics-tool-pill glass-pill" title="Select lines to create a shareable quote card">Share Card</button>
@@ -404,6 +452,19 @@
             <span id="lyric-card-count">Select 1–4 lines</span>
             <button id="generate-card-btn" class="card-bar-action" disabled>Create PNG</button>
             <button id="cancel-card-btn" class="card-bar-cancel">Cancel</button>
+          </div>
+
+          <div id="lyrics-terminal-bar" class="lyrics-terminal-bar hidden" aria-hidden="true">
+            <div class="term-dots">
+              <span class="term-dot red"></span>
+              <span class="term-dot amber"></span>
+              <span class="term-dot green"></span>
+            </div>
+            <div id="lyrics-term-path" class="term-path">aura@spatial:~/lyrics$ stream</div>
+            <div class="term-telemetry">
+              <span id="lyrics-term-sync" class="term-badge">IDLE</span>
+              <span id="lyrics-term-clock" class="term-clock">00:00.00</span>
+            </div>
           </div>
 
           <div id="lyrics-viewport" class="lyrics-viewport">
@@ -632,6 +693,15 @@
               <button data-skin="anime" class="skin-btn">Anime UI</button>
               <button data-skin="pastel" class="skin-btn">Pastel Sky</button>
               <button data-skin="manga" class="skin-btn">Manga Ink</button>
+            </div>
+          </div>
+          <div class="fx-toggle-row">
+            <span>Lyrics Style</span>
+            <div class="crossfade-pills wrap-pills" id="lyrics-style-pills">
+              <button type="button" data-lyrics-style="kinetic" class="lyric-style-btn active">Classic</button>
+              <button type="button" data-lyrics-style="terminal" class="lyric-style-btn">Terminal</button>
+              <button type="button" data-lyrics-style="constellation" class="lyric-style-btn">Constellation</button>
+              <button type="button" data-lyrics-style="aerial" class="lyric-style-btn">Aerial</button>
             </div>
           </div>
           <div class="fx-toggle-row">
@@ -936,6 +1006,6 @@
   <div id="yt-player-box" style="position:fixed;bottom:0;left:-320px;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=31"></script>
+  <script type="module" src="/js/app.js?v=32"></script>
 </body>
 </html>

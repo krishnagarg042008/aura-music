@@ -82,8 +82,10 @@ export function buildCommandItems({
   playlists = [],
   vibes = [],
   soundModes = [],
+  lyricsStyles = [],
   currentVibeId = "synth",
   currentSoundModeId = "normal",
+  currentLyricsStyleId = "kinetic",
   pipSupported = false,
 } = {}) {
   const q = String(query || "").trim().toLowerCase();
@@ -138,6 +140,17 @@ export function buildCommandItems({
       subtitle: vibe.id === currentVibeId ? "Active mood" : `Switch atmosphere to ${vibe.id}`,
       action: "vibe",
       payload: vibe.id,
+    });
+  }
+
+  for (const style of lyricsStyles) {
+    items.push({
+      id: `lyrics-style:${style.id}`,
+      kind: "Lyrics",
+      title: `Lyrics Style: ${style.label}`,
+      subtitle: style.id === currentLyricsStyleId ? "Active style" : style.description,
+      action: "lyrics-style",
+      payload: style.id,
     });
   }
 

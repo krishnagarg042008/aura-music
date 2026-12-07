@@ -5,6 +5,14 @@
  */
 
 import { detectIndicScript, hasIndicScript, transliterateLine, transliterateWords } from "./transliterate.js";
+import {
+  buildConstellationGroups,
+  computeAerialMotion,
+  computeConstellationOffset,
+  computeWordStarOffsetY,
+  formatTerminalTimestamp,
+  normalizeLyricsStyle,
+} from "./lyrics-fx.js";
 
 export class LyricsEngine {
   constructor(viewportEl, containerEl, onSeek, onSelectionChange = null) {
@@ -15,17 +23,35 @@ export class LyricsEngine {
 
     this.lines = [];
     this.lineNodes = [];
+    this.lineBodyNodes = [];
     this.wordNodes = [];
+    this.wordStarNodes = [];
     this.sublineNodes = [];
     this.wordLastFill = [];
     this.synced = false;
     this.wordNative = false;
     this.activeLineIdx = -1;
+    this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
     this.interludeEl = null;
+    this.termCursorEl = null;
+    this._lastCursorKey = "";
+    this._lastTime = 0;
+    this.constellationGroups = [];
+    this.activeConstellationGroupIdx = -1;
+    this.activeConstellationWordIdx = -1;
+    this.revealedConstellationWordIdx = -1;
+    this.constellationSkyEl = null;
+    this.constellationWordNodes = [];
+    this.constellationEpoch = 0;
+    this._lastConstellationPoints = [];
     this.offset = 0.0;
     this.userScrolling = false;
     this.scrollTimer = null;
+
+    // Display style ("kinetic" | "terminal" | "constellation" | "aerial")
+    this.displayStyle = "kinetic";
+    this.container?.setAttribute("data-lyrics-style", this.displayStyle);
 
     // Dual-Script / Romanization state ("original" | "roman" | "dual")
     this.scriptMode = "original";
@@ -57,15 +83,61 @@ export class LyricsEngine {
   }
 
   setSelectionMode(enabled) {
-    this.selectionMode = Boolean(enabled);
+    const next = Boolean(enabled);
+    const prev = this.selectionMode;
+    this.selectionMode = next;
     if (!this.selectionMode) {
       this.selectedLineIndices.clear();
       this.lineNodes.forEach((n) => n.classList.remove("selected-for-card"));
     } else {
       this._hideInterlude();
+      this._detachTerminalCursor();
     }
     this.container.classList.toggle("selection-mode", this.selectionMode);
+    if (prev !== next && this.displayStyle === "constellation" && this.synced && this.lines.length) {
+      this._renderLines();
+      if (!next) {
+        this.activeLineIdx = -1;
+        this.update(this._lastTime || 0);
+      }
+    }
     this.onSelectionChange?.(this.getSelectedLines());
+  }
+
+  isConstellationSkyActive() {
+    return (
+      this.displayStyle === "constellation" &&
+      this.synced &&
+      !this.selectionMode &&
+      this.constellationGroups.length > 0
+    );
+  }
+
+  setDisplayStyle(style, currentTime = 0) {
+    const nextStyle = normalizeLyricsStyle(style);
+    if (this.displayStyle === nextStyle) return this.displayStyle;
+    this.displayStyle = nextStyle;
+    this.container?.setAttribute("data-lyrics-style", nextStyle);
+    if (!this.lines.length) return this.displayStyle;
+
+    const prevScrollRatio = this.viewport.scrollTop;
+    this._renderLines();
+
+    this.activeLineIdx = -1;
+    this.activeWordIdx = -1;
+    if (this.synced) {
+      this.update(currentTime);
+    } else {
+      this.viewport.scrollTop = prevScrollRatio;
+    }
+
+    if (this.selectionMode) {
+      this.selectedLineIndices.forEach((idx) => {
+        this.lineNodes[idx]?.classList.add("selected-for-card");
+      });
+      this.onSelectionChange?.(this.getSelectedLines());
+    }
+    return this.displayStyle;
   }
 
   getSelectedLines() {
@@ -114,6 +186,7 @@ export class LyricsEngine {
 
     // Restore current playback highlight immediately if synced
     this.activeLineIdx = -1;
+    this.activeWordIdx = -1;
     if (this.synced) {
       this.update(currentTime);
     } else {
@@ -133,18 +206,35 @@ export class LyricsEngine {
   clear(message = "") {
     this.lines = [];
     this.lineNodes = [];
+    this.lineBodyNodes = [];
     this.wordNodes = [];
+    this.wordStarNodes = [];
     this.sublineNodes = [];
     this.wordLastFill = [];
     this.synced = false;
     this.wordNative = false;
     this.activeLineIdx = -1;
+    this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
     this.interludeEl = null;
+    this.termCursorEl = null;
+    this._lastCursorKey = "";
+    this._lastTime = 0;
+    this.constellationGroups = [];
+    this.activeConstellationGroupIdx = -1;
+    this.activeConstellationWordIdx = -1;
+    this.revealedConstellationWordIdx = -1;
+    this.constellationSkyEl = null;
+    this.constellationWordNodes = [];
+    this.constellationEpoch += 1;
+    this._lastConstellationPoints = [];
     this.userScrolling = false;
     this.scriptInfo = { hasDevanagari: false, hasGurmukhi: false, hasIndic: false, label: "" };
     this.selectedLineIndices.clear();
     this.onSelectionChange?.([]);
+    this.viewport?.classList.remove("constellation-sky-viewport");
+    this.container?.classList.remove("constellation-sky-container", "lyrics-unsynced");
+    this.container.setAttribute("data-lyrics-style", this.displayStyle);
     this.container.innerHTML = "";
     if (message) {
       const p = document.createElement("p");
@@ -182,6 +272,7 @@ export class LyricsEngine {
     this.lines = mapped;
 
     this.activeLineIdx = -1;
+    this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
     this.userScrolling = false;
     this.selectedLineIndices.clear();
@@ -191,18 +282,237 @@ export class LyricsEngine {
     return this.scriptInfo;
   }
 
+  _detachTerminalCursor() {
+    if (this.termCursorEl && this.termCursorEl.parentNode) {
+      this.termCursorEl.remove();
+    }
+    this._lastCursorKey = "";
+  }
+
+  _placeTerminalCursor(lineIdx, position = "after", wordIdx = 0) {
+    if (this.displayStyle !== "terminal" || !this.termCursorEl || this.selectionMode) return;
+    const key = `${lineIdx}:${position}:${wordIdx}`;
+    if (this._lastCursorKey === key) return;
+    this._lastCursorKey = key;
+
+    const bodyEl = this.lineBodyNodes[lineIdx];
+    const spans = this.wordNodes[lineIdx] || [];
+    if (!bodyEl) return;
+
+    if (position === "before") {
+      if (spans[0]) spans[0].before(this.termCursorEl);
+      else bodyEl.prepend(this.termCursorEl);
+      return;
+    }
+
+    const targetSpan = spans[wordIdx] || spans[spans.length - 1];
+    if (targetSpan) {
+      targetSpan.after(this.termCursorEl);
+    } else {
+      bodyEl.appendChild(this.termCursorEl);
+    }
+  }
+
+  _renderConstellationGroup(groupIdx) {
+    if (!this.constellationSkyEl) return;
+    this.constellationSkyEl.innerHTML = "";
+    this.constellationWordNodes = [];
+    this._lastConstellationPoints = [];
+    this.activeConstellationGroupIdx = groupIdx;
+    this.constellationEpoch += 1;
+
+    const group = groupIdx >= 0 ? this.constellationGroups[groupIdx] : null;
+    if (!group || !group.words?.length) return;
+
+    const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
+    const frag = document.createDocumentFragment();
+
+    group.words.forEach((w) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "constellation-sky-word";
+      const label = document.createElement("span");
+      label.className = "constellation-sky-label";
+      label.textContent = useRomanPrimary ? (w.romanText || w.text) : w.text;
+      btn.appendChild(label);
+      btn.addEventListener("click", () => {
+        if (w.start >= 0) {
+          this.onSeek(Math.max(0, w.start - this.offset));
+        }
+      });
+      frag.appendChild(btn);
+      this.constellationWordNodes.push(btn);
+    });
+
+    this.constellationSkyEl.appendChild(frag);
+  }
+
+  applyConstellationLayout(points, width, height) {
+    if (!Array.isArray(points) || !this.constellationWordNodes.length) return;
+    this._lastConstellationPoints = points;
+    const w = Math.max(260, Number(width) || 640);
+    const h = Math.max(240, Number(height) || 520);
+    this.constellationWordNodes.forEach((node, idx) => {
+      const pt = points[idx];
+      if (!pt || !node) return;
+      node.style.left = `${pt.x.toFixed(1)}px`;
+      node.style.top = `${pt.y.toFixed(1)}px`;
+      node.classList.toggle("near-bottom", pt.y > h * 0.72);
+      const edgeShift = pt.x < 96 ? 16 : pt.x > w - 96 ? -16 : 0;
+      node.style.setProperty("--sky-shift-x", `${edgeShift}px`);
+    });
+  }
+
+  _updateConstellationSky(t, nextLineIdx) {
+    const groups = this.constellationGroups;
+    if (!groups.length || !this.constellationSkyEl) return;
+    this.activeLineIdx = nextLineIdx;
+
+    const firstGroup = groups[0];
+    if (nextLineIdx === -1) {
+      const hasIntro = firstGroup && firstGroup.start > 1.8 && t >= 0 && t < firstGroup.start - 0.28;
+      if (hasIntro) {
+        if (this.activeConstellationGroupIdx !== -1) {
+          this._renderConstellationGroup(-1);
+        }
+        this.revealedConstellationWordIdx = -1;
+        this.activeConstellationWordIdx = -1;
+        this.activeWordIdx = -1;
+        this._showInterlude("sky-intro", null, "inside");
+        return;
+      }
+      this._hideInterlude();
+      if (this.activeConstellationGroupIdx !== 0) {
+        this._renderConstellationGroup(0);
+      }
+      this.revealedConstellationWordIdx = 0;
+      this.activeConstellationWordIdx = 0;
+      this.activeWordIdx = 0;
+      this._syncSkyWordClasses(0, 0);
+      return;
+    }
+
+    let groupIdx = 0;
+    for (let i = groups.length - 1; i >= 0; i--) {
+      if (t >= groups[i].start - 0.12) {
+        groupIdx = i;
+        break;
+      }
+    }
+
+    const curGroup = groups[groupIdx];
+    const nextGroup = groupIdx + 1 < groups.length ? groups[groupIdx + 1] : null;
+    const gapLongEnough = !nextGroup || (nextGroup.start - curGroup.end) >= 2.1;
+    if (gapLongEnough && t > curGroup.end + 0.45 && (!nextGroup || t < nextGroup.start - 0.2)) {
+      if (this.activeConstellationGroupIdx !== -1) {
+        this._renderConstellationGroup(-1);
+      }
+      this.revealedConstellationWordIdx = -1;
+      this.activeConstellationWordIdx = -1;
+      this.activeWordIdx = -1;
+      this._showInterlude(`sky-after-${groupIdx}`, null, "inside");
+      return;
+    }
+
+    this._hideInterlude();
+    if (groupIdx !== this.activeConstellationGroupIdx) {
+      this._renderConstellationGroup(groupIdx);
+    }
+
+    const words = curGroup.words || [];
+    let revealedIdx = 0;
+    let activeW = -1;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (t >= w.start - 0.08) {
+        revealedIdx = i;
+      }
+      if (t >= w.start - 0.06 && t < w.end) {
+        activeW = i;
+      }
+    }
+    if (activeW === -1) activeW = revealedIdx;
+
+    this.revealedConstellationWordIdx = revealedIdx;
+    this.activeConstellationWordIdx = activeW;
+    this.activeWordIdx = words[activeW]?.wordIdx ?? -1;
+    this._syncSkyWordClasses(revealedIdx, activeW);
+  }
+
+  _syncSkyWordClasses(revealedIdx, activeW) {
+    this.constellationWordNodes.forEach((node, idx) => {
+      const revealed = idx <= revealedIdx;
+      const isActive = idx === activeW && revealed;
+      const isPast = revealed && idx < activeW;
+      node.classList.toggle("is-revealed", revealed);
+      node.classList.toggle("is-active", isActive);
+      node.classList.toggle("is-past", isPast);
+    });
+  }
+
   _renderLines() {
     this.lineNodes = [];
+    this.lineBodyNodes = [];
     this.wordNodes = [];
+    this.wordStarNodes = [];
     this.sublineNodes = [];
     this.wordLastFill = [];
     this.activeInterludeAnchor = null;
     this.interludeEl = null;
+    this.termCursorEl = null;
+    this._lastCursorKey = "";
+    this.activeWordIdx = -1;
+    this.constellationGroups = [];
+    this.activeConstellationGroupIdx = -1;
+    this.activeConstellationWordIdx = -1;
+    this.revealedConstellationWordIdx = -1;
+    this.constellationSkyEl = null;
+    this.constellationWordNodes = [];
+    this.constellationEpoch += 1;
+    this._lastConstellationPoints = [];
+    this.viewport?.classList.remove("constellation-sky-viewport");
+    this.container?.classList.remove("constellation-sky-container");
+    this.container.setAttribute("data-lyrics-style", this.displayStyle);
+    this.container.classList.toggle("lyrics-unsynced", Boolean(this.lines.length && !this.synced));
     this.container.innerHTML = "";
 
     if (!this.lines.length) {
       this.container.innerHTML = `<p class="lyrics-empty">No lyrics found for this track — paste custom LRC or enjoy the spatial visualizer.</p>`;
       return;
+    }
+
+    const style = this.displayStyle;
+    if (style === "constellation" && this.synced && !this.selectionMode) {
+      this.constellationGroups = buildConstellationGroups(this.lines);
+      if (this.constellationGroups.length) {
+        this.viewport?.classList.add("constellation-sky-viewport");
+        this.container?.classList.add("constellation-sky-container");
+
+        const sky = document.createElement("div");
+        sky.className = "constellation-sky-stage";
+        this.container.appendChild(sky);
+        this.constellationSkyEl = sky;
+
+        const dots = document.createElement("div");
+        dots.className = "lyric-interlude";
+        dots.setAttribute("aria-hidden", "true");
+        dots.innerHTML = "<span></span><span></span><span></span>";
+        this.interludeEl = dots;
+
+        this._renderConstellationGroup(0);
+        this.revealedConstellationWordIdx = 0;
+        this.activeConstellationWordIdx = 0;
+        this._syncSkyWordClasses(0, 0);
+        return;
+      }
+    }
+
+    if (style === "terminal") {
+      const cursor = document.createElement("span");
+      cursor.className = "lyric-term-cursor";
+      cursor.setAttribute("aria-hidden", "true");
+      cursor.textContent = "▌";
+      this.termCursorEl = cursor;
     }
 
     const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
@@ -211,17 +521,69 @@ export class LyricsEngine {
 
     this.lines.forEach((line, idx) => {
       const p = document.createElement("div");
-      p.className = "lyric-line";
+      p.className = `lyric-line lyric-line--${style}`;
       if (!this.synced) {
         p.classList.add("active");
         p.style.opacity = "0.85";
       }
 
-      const activeWords = useRomanPrimary ? (line.romanWords || line.words || []) : (line.words || []);
+      let wordHost = p;
+      if (style === "terminal") {
+        const prefix = document.createElement("span");
+        prefix.className = "lyric-term-prefix";
+        prefix.setAttribute("aria-hidden", "true");
+
+        const ts = document.createElement("span");
+        ts.className = "lyric-term-ts";
+        ts.textContent = this.synced && line.start >= 0
+          ? formatTerminalTimestamp(line.start)
+          : String(idx + 1).padStart(2, "0");
+
+        const prompt = document.createElement("span");
+        prompt.className = "lyric-term-prompt";
+
+        prefix.appendChild(ts);
+        prefix.appendChild(prompt);
+
+        const body = document.createElement("span");
+        body.className = "lyric-term-body";
+        p.appendChild(prefix);
+        p.appendChild(body);
+        wordHost = body;
+      } else if (style === "constellation") {
+        p.style.setProperty("--constellation-x", `${computeConstellationOffset(idx)}px`);
+
+        const body = document.createElement("span");
+        body.className = "lyric-constellation-body";
+        p.appendChild(body);
+        wordHost = body;
+      } else if (style === "aerial") {
+        const motion = computeAerialMotion(idx);
+        p.style.setProperty("--aerial-x", `${motion.laneOffsetPct}%`);
+        p.style.setProperty("--aerial-amp", `${motion.bobAmpPx}px`);
+        p.style.setProperty("--aerial-dur", `${motion.durationSec}s`);
+        p.style.setProperty("--aerial-delay", `${motion.delaySec}s`);
+        p.style.setProperty("--aerial-tilt", `${motion.tiltDeg}deg`);
+
+        const inner = document.createElement("span");
+        inner.className = "lyric-aerial-inner";
+        p.appendChild(inner);
+        wordHost = inner;
+      }
+
+      const rawActiveWords = useRomanPrimary ? (line.romanWords || line.words || []) : (line.words || []);
+      const activeWords = rawActiveWords.length
+        ? rawActiveWords
+        : String(useRomanPrimary ? (line.romanText || line.text) : line.text)
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((t) => ({ text: t, start: -1, end: -1 }));
       const wNodes = [];
+      const wStarNodes = [];
       const wFills = [];
 
-      activeWords.forEach((w) => {
+      activeWords.forEach((w, wIdx) => {
         const span = document.createElement("span");
         span.className = "lyric-word";
         span.textContent = w.text;
@@ -231,7 +593,26 @@ export class LyricsEngine {
         } else {
           wFills.push(0);
         }
-        p.appendChild(span);
+
+        if (style === "constellation") {
+          const wrap = document.createElement("span");
+          wrap.className = "lyric-constellation-word";
+          wrap.style.setProperty("--word-star-y", `${computeWordStarOffsetY(idx, wIdx)}px`);
+
+          const wordStar = document.createElement("span");
+          wordStar.className = "lyric-word-star";
+          wordStar.setAttribute("aria-hidden", "true");
+          const core = document.createElement("span");
+          core.className = "lyric-star-core";
+          wordStar.appendChild(core);
+
+          wrap.appendChild(wordStar);
+          wrap.appendChild(span);
+          wordHost.appendChild(wrap);
+          wStarNodes.push(wordStar);
+        } else {
+          wordHost.appendChild(span);
+        }
         wNodes.push(span);
       });
 
@@ -240,7 +621,7 @@ export class LyricsEngine {
         subEl = document.createElement("div");
         subEl.className = "lyric-subline";
         subEl.textContent = line.romanText;
-        p.appendChild(subEl);
+        wordHost.appendChild(subEl);
       }
 
       p.addEventListener("click", () => {
@@ -256,7 +637,9 @@ export class LyricsEngine {
 
       frag.appendChild(p);
       this.lineNodes.push(p);
+      this.lineBodyNodes.push(wordHost);
       this.wordNodes.push(wNodes);
+      this.wordStarNodes.push(wStarNodes);
       this.sublineNodes.push(subEl);
       this.wordLastFill.push(wFills);
     });
@@ -275,12 +658,14 @@ export class LyricsEngine {
     if (!this.interludeEl || this.selectionMode) return;
     if (this.activeInterludeAnchor === anchorKey && this.interludeEl.classList.contains("visible")) return;
     this.activeInterludeAnchor = anchorKey;
-    if (targetEl) {
+    if (position === "inside") {
+      this.container.appendChild(this.interludeEl);
+    } else if (targetEl) {
       if (position === "before") targetEl.before(this.interludeEl);
       else targetEl.after(this.interludeEl);
     }
     this.interludeEl.classList.add("visible");
-    if (!this.userScrolling) {
+    if (position !== "inside" && !this.userScrolling) {
       this._scrollToLine(this.interludeEl);
     }
   }
@@ -317,6 +702,7 @@ export class LyricsEngine {
 
   update(rawTime) {
     if (!this.synced || !this.lines.length) return;
+    this._lastTime = rawTime;
     const t = rawTime + this.offset;
 
     let nextActive = -1;
@@ -325,6 +711,11 @@ export class LyricsEngine {
         nextActive = i;
         break;
       }
+    }
+
+    if (this.isConstellationSkyActive()) {
+      this._updateConstellationSky(t, nextActive);
+      return;
     }
 
     // Instrumental intro check
@@ -339,10 +730,13 @@ export class LyricsEngine {
           wNodes.forEach((wn, wIdx) => {
             this._setWordFill(idx, wIdx, 0);
             wn.classList.remove("word-active");
+            this.wordStarNodes[idx]?.[wIdx]?.classList.remove("star-active", "star-sung");
           });
         });
         this.activeLineIdx = -1;
       }
+      this.activeWordIdx = -1;
+      this._detachTerminalCursor();
       if (hasIntro) {
         this._showInterlude("intro", this.lineNodes[0], "before");
       } else {
@@ -365,11 +759,15 @@ export class LyricsEngine {
               this.wordNodes[idx].forEach((wn, wIdx) => {
                 this._setWordFill(idx, wIdx, 100);
                 wn.classList.remove("word-active");
+                this.wordStarNodes[idx]?.[wIdx]?.classList.remove("star-active");
+                this.wordStarNodes[idx]?.[wIdx]?.classList.add("star-sung");
               });
             }
           });
           this.activeLineIdx = -1;
         }
+        this.activeWordIdx = -1;
+        this._detachTerminalCursor();
         this._showInterlude(`after-${nextActive}`, this.lineNodes[nextActive], "after");
         return;
       }
@@ -388,11 +786,14 @@ export class LyricsEngine {
           this.wordNodes[idx].forEach((wn, wIdx) => {
             this._setWordFill(idx, wIdx, 100);
             wn.classList.remove("word-active");
+            this.wordStarNodes[idx]?.[wIdx]?.classList.remove("star-active");
+            this.wordStarNodes[idx]?.[wIdx]?.classList.add("star-sung");
           });
         } else if (idx > nextActive) {
           this.wordNodes[idx].forEach((wn, wIdx) => {
             this._setWordFill(idx, wIdx, 0);
             wn.classList.remove("word-active");
+            this.wordStarNodes[idx]?.[wIdx]?.classList.remove("star-active", "star-sung");
           });
         }
       });
@@ -406,23 +807,44 @@ export class LyricsEngine {
     if (nextActive >= 0) {
       const words = this.lines[nextActive].words || [];
       const spans = this.wordNodes[nextActive];
+      const stars = this.wordStarNodes[nextActive] || [];
+      let singingWordIdx = -1;
+      let lastStartedIdx = -1;
 
       for (let i = 0; i < words.length; i++) {
         const w = words[i];
         const span = spans[i];
+        const star = stars[i];
         if (!span) continue;
 
         if (t < w.start) {
           this._setWordFill(nextActive, i, 0);
           span.classList.remove("word-active");
+          star?.classList.remove("star-active", "star-sung");
         } else if (t >= w.end) {
           this._setWordFill(nextActive, i, 100);
           span.classList.remove("word-active");
+          star?.classList.remove("star-active");
+          star?.classList.add("star-sung");
+          lastStartedIdx = i;
         } else {
           const progress = (t - w.start) / Math.max(0.05, w.end - w.start);
           const pct = Math.min(100, Math.max(0, progress * 100));
           this._setWordFill(nextActive, i, pct);
           span.classList.add("word-active");
+          star?.classList.add("star-active");
+          star?.classList.remove("star-sung");
+          singingWordIdx = i;
+          lastStartedIdx = i;
+        }
+      }
+
+      this.activeWordIdx = singingWordIdx;
+      if (this.displayStyle === "terminal") {
+        if (lastStartedIdx >= 0) {
+          this._placeTerminalCursor(nextActive, "after", lastStartedIdx);
+        } else {
+          this._placeTerminalCursor(nextActive, "before", 0);
         }
       }
     }
