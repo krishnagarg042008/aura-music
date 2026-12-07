@@ -63,6 +63,7 @@ import {
   buildWordFlowSegments,
   computeAerialMotion,
   computeConstellationOffset,
+  computeWarpWordScatter,
   computeWaveSlopeDeg,
   computeWaveY,
   computeWordStarOffsetY,
@@ -728,6 +729,11 @@ test("lyrics-fx builds Warp glyphs/dust, Wave curve geometry, and Collage cutout
   assert.equal(dust.length, 32);
   assert.ok(dust[0].radiusNorm > 0 && dust[0].alpha > 0);
 
+  const s0 = computeWarpWordScatter(0);
+  const s1 = computeWarpWordScatter(1);
+  assert.ok(s0.xNorm < 0 && s1.xNorm > 0);
+  assert.ok(Math.abs(s0.exitDirX) > 0.15 && Math.abs(s1.exitDirX) > 0.15);
+
   const centerY = computeWaveY(320, 640, 260, 0, 0, 1);
   const sideY = computeWaveY(160, 640, 260, 0, 0, 1);
   assert.ok(centerY < sideY);
@@ -935,31 +941,31 @@ test("LyricsEngine switches between Terminal, Constellation, and Aerial styles c
     assert.ok(engine.lineNodes[1].style.props["--aerial-dur"]);
     assert.equal(engine.activeLineIdx, 1);
 
-    // Warp mode renders 3D Z-depth word tunnel with sequential exit transition & glyphs
+    // Warp mode renders 3D Z-depth word tunnel with organic scatter & 60fps exit flight
     const warpSample = {
       synced: true,
       word_native: true,
       lines: [
         {
-          text: "Turn lights down song",
+          text: "kar diya Guzaare the",
           start: 5.0,
           end: 9.0,
           words: [
-            { text: "Turn", start: 5.0, end: 6.0 },
-            { text: "lights", start: 6.0, end: 7.0 },
-            { text: "down", start: 7.0, end: 8.0 },
-            { text: "song", start: 8.0, end: 9.0 },
+            { text: "kar", start: 5.0, end: 6.0 },
+            { text: "diya", start: 6.0, end: 7.0 },
+            { text: "Guzaare", start: 7.0, end: 8.0 },
+            { text: "the", start: 8.0, end: 9.0 },
           ],
         },
         {
-          text: "Every word on time",
+          text: "jo lamhein pyaar ke",
           start: 9.2,
           end: 13.0,
           words: [
-            { text: "Every", start: 9.2, end: 10.0 },
-            { text: "word", start: 10.0, end: 11.0 },
-            { text: "on", start: 11.0, end: 12.0 },
-            { text: "time", start: 12.0, end: 13.0 },
+            { text: "jo", start: 9.2, end: 10.0 },
+            { text: "lamhein", start: 10.0, end: 11.0 },
+            { text: "pyaar", start: 11.0, end: 12.0 },
+            { text: "ke", start: 12.0, end: 13.0 },
           ],
         },
       ],
@@ -970,14 +976,19 @@ test("LyricsEngine switches between Terminal, Constellation, and Aerial styles c
     assert.equal(engine.isWarpStageActive(), true);
     assert.equal(engine.activeWarpWordIdx, 0);
     assert.equal(engine.warpNodeMap.get(0).el.getAttribute("data-depth"), "0");
+    assert.equal(engine.warpNodeMap.get(0).el.classList.contains("is-hero"), true);
+    assert.ok(engine.warpNodeMap.get(0).el.style.transform.includes("translate3d("));
     assert.equal(engine.warpNodeMap.get(1).el.getAttribute("data-depth"), "1");
     assert.equal(engine.warpNodeMap.get(2).el.getAttribute("data-depth"), "2");
     assert.equal(engine.warpNodeMap.get(3).el.getAttribute("data-depth"), "3");
-    // Step forward one word: previous word enters depth -1 exit motion
+    // Step forward one word and advance 60fps flight: previous word enters blurred radial exit
     engine.update(6.2);
+    engine.applyWarpFrame(640, 480, 0.25, 0);
     assert.equal(engine.activeWarpWordIdx, 1);
     assert.equal(engine.warpNodeMap.get(0).el.getAttribute("data-depth"), "-1");
+    assert.equal(engine.warpNodeMap.get(0).el.classList.contains("is-exiting"), true);
     assert.equal(engine.warpNodeMap.get(1).el.getAttribute("data-depth"), "0");
+    assert.equal(engine.warpNodeMap.get(1).el.classList.contains("is-hero"), true);
 
     // Wave mode renders horizontal wave surfer words and applies live wave coordinates
     engine.setDisplayStyle("wave", 7.2);

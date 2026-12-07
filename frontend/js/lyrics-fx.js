@@ -423,7 +423,8 @@ export function buildWordFlowSegments(lines = [], maxGapSec = 2.1) {
       const w = rawWords[wIdx];
       const text = String(w?.text || "").trim();
       if (!text) continue;
-      const start = Number.isFinite(Number(w.start)) ? Number(w.start) : lineStart;
+      const rawStart = Number.isFinite(Number(w.start)) ? Number(w.start) : lineStart;
+      const start = curWords.length > 0 ? Math.max(curWords[curWords.length - 1].start, rawStart) : rawStart;
       const end = Math.max(start + 0.08, Number.isFinite(Number(w.end)) ? Number(w.end) : lineEnd);
       if (curWords.length > 0 && prevEnd >= 0 && start - prevEnd >= maxGapSec) {
         flushSegment();
@@ -450,6 +451,18 @@ export function buildWordFlowSegments(lines = [], maxGapSec = 2.1) {
 
   flushSegment();
   return { segments, words: flatWords };
+}
+
+export function computeWarpWordScatter(flatIdx) {
+  const i = Math.max(0, Number(flatIdx) || 0);
+  const side = i % 2 === 0 ? -1 : 1;
+  const xMag = 0.065 + 0.075 * (0.5 + 0.5 * Math.sin(i * 1.73 + 0.6));
+  const xNorm = Math.round((side * xMag + Math.sin(i * 2.91) * 0.025) * 1000) / 1000;
+  const yNorm = Math.round((Math.cos(i * 1.87 + 0.4) * 0.16) * 1000) / 1000;
+  const exitSign = Math.abs(xNorm) > 0.025 ? Math.sign(xNorm) : side;
+  const exitDirX = Math.round(exitSign * (0.24 + 0.14 * (0.5 + 0.5 * Math.cos(i * 2.17))) * 1000) / 1000;
+  const exitTiltDeg = Math.round((exitSign * 9.5 + Math.sin(i * 1.4) * 3.5) * 10) / 10;
+  return { xNorm, yNorm, exitDirX, exitTiltDeg };
 }
 
 export function buildWarpDust(width, height, count = 68, random = Math.random) {
@@ -1354,20 +1367,20 @@ export class LyricsFxOverlay {
     this._warpBurst = Math.max(0, this._warpBurst - dt * 2.8);
 
     const cx = w * 0.5;
-    const cy = h * 0.36;
+    const cy = h * 0.34;
     const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
-    const ink = this.brightMode ? [49, 32, 89] : [248, 250, 252];
-    const tint = this.brightMode ? [124, 58, 237] : this._accent2;
+    const ink = this.brightMode ? [49, 32, 89] : [255, 240, 230];
+    const warmCoral = this.brightMode ? [220, 74, 36] : [241, 106, 67];
 
-    // Subtle radial depth mist around the vanishing point
-    const mistR = Math.min(w, h) * 0.52;
-    const mist = ctx.createRadialGradient(cx, cy, 0, cx, cy, mistR);
-    mist.addColorStop(0, rgba(this.brightMode ? tint : ink, (0.065 + beat * 0.03) * inten));
-    mist.addColorStop(0.45, rgba(tint, (0.025 + high * 0.02) * inten));
-    mist.addColorStop(1, rgba(tint, 0));
+    // Warm radial ambient depth glow behind the center vanishing corridor
+    const mistR = Math.min(w, h) * 0.58;
+    const mist = ctx.createRadialGradient(cx, h * 0.43, 0, cx, h * 0.43, mistR);
+    mist.addColorStop(0, rgba(warmCoral, (0.13 + beat * 0.045) * inten));
+    mist.addColorStop(0.45, rgba(warmCoral, (0.045 + high * 0.02) * inten));
+    mist.addColorStop(1, rgba(warmCoral, 0));
     ctx.fillStyle = mist;
     ctx.beginPath();
-    ctx.arc(cx, cy, mistR, 0, Math.PI * 2);
+    ctx.arc(cx, h * 0.43, mistR, 0, Math.PI * 2);
     ctx.fill();
 
     // Radial starfield dust streaking outward from Z-vanishing point
@@ -1412,6 +1425,15 @@ export class LyricsFxOverlay {
         ctx.arc(x, y, d.size * (0.65 + d.radiusNorm * 0.55), 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Drive 60fps 3D perspective word tunnel in lockstep with radial starfield
+    if (engine?.isWarpStageActive?.()) {
+      const colRect = this.colEl.getBoundingClientRect();
+      const vpRect = this.viewportEl ? this.viewportEl.getBoundingClientRect() : colRect;
+      const vpW = Math.max(240, vpRect.width || w);
+      const vpH = Math.max(200, vpRect.height || h);
+      engine.applyWarpFrame?.(vpW, vpH, dt, beat);
     }
   }
 

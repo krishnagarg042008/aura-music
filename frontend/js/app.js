@@ -10,7 +10,7 @@ import {
   mapYoutubeRate,
   normalizeSoundFx,
 } from "./audio-fx.js?v=1";
-import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=22";
+import { LyricsEngine, renderLyricCardBlob } from "./lyrics.js?v=23";
 import {
   LYRICS_STYLES,
   LyricsFxOverlay,

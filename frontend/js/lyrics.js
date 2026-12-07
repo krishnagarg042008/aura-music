@@ -12,6 +12,7 @@ import {
   buildWordFlowSegments,
   computeAerialMotion,
   computeConstellationOffset,
+  computeWarpWordScatter,
   computeWaveSlopeDeg,
   computeWaveY,
   computeWordStarOffsetY,
@@ -38,7 +39,6 @@ export class LyricsEngine {
     this.activeLineIdx = -1;
     this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
-    this._lastTime = 0;
     this.interludeEl = null;
     this.termCursorEl = null;
     this._lastCursorKey = "";
@@ -60,8 +60,10 @@ export class LyricsEngine {
     this.warpNodeMap = new Map();
     this.activeWarpSegmentIdx = -1;
     this.activeWarpWordIdx = -1;
+    this._warpActiveSegWordIdx = -1;
+    this._warpZCursor = null;
+    this._warpZTarget = 0;
     this.warpEpoch = 0;
-    this._warpExitTimers = [];
 
     // Wave (luminous audio ribbon) state
     this.waveSegments = [];
@@ -279,10 +281,6 @@ export class LyricsEngine {
   }
 
   _resetStageState() {
-    for (const timerId of this._warpExitTimers) {
-      clearTimeout(timerId);
-    }
-    this._warpExitTimers = [];
     this.constellationGroups = [];
     this.activeConstellationGroupIdx = -1;
     this.activeConstellationWordIdx = -1;
@@ -299,6 +297,9 @@ export class LyricsEngine {
     this.warpNodeMap.clear();
     this.activeWarpSegmentIdx = -1;
     this.activeWarpWordIdx = -1;
+    this._warpActiveSegWordIdx = -1;
+    this._warpZCursor = null;
+    this._warpZTarget = 0;
     this.warpEpoch += 1;
 
     this.waveSegments = [];
@@ -339,7 +340,6 @@ export class LyricsEngine {
     this.activeLineIdx = -1;
     this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
-    this._lastTime = 0;
     this.interludeEl = null;
     this.termCursorEl = null;
     this._lastCursorKey = "";
@@ -567,26 +567,6 @@ export class LyricsEngine {
     });
   }
 
-  _createWarpGlyphNode(glyph) {
-    if (!glyph) return null;
-    const span = document.createElement("span");
-    span.className = `warp-glyph warp-glyph--${glyph}`;
-    span.setAttribute("aria-hidden", "true");
-    if (glyph === "arrow-down") span.textContent = "↓";
-    else if (glyph === "arrow-up") span.textContent = "↑";
-    else if (glyph === "arrow-right") span.textContent = "→";
-    else if (glyph === "music") span.textContent = "♪";
-    else if (glyph === "star") span.textContent = "✦";
-    else if (glyph === "clock") {
-      span.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7v5.3l3.3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    } else if (glyph === "heart") {
-      span.innerHTML = `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
-    } else if (glyph === "moon") {
-      span.innerHTML = `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.5 3a9 9 0 1 0 6.5 15.2A8 8 0 0 1 14.5 3z"/></svg>`;
-    }
-    return span;
-  }
-
   _findFlowPosition(segments, t) {
     if (!segments?.length) return { mode: "empty" };
     const firstSeg = segments[0];
@@ -648,19 +628,9 @@ export class LyricsEngine {
     btn.setAttribute("data-depth", String(depth));
     btn.setAttribute("data-flat-idx", String(w.flatIdx));
 
-    const inner = document.createElement("span");
-    inner.className = "warp-word-inner";
-
-    const label = document.createElement("span");
-    label.className = "warp-word-label";
     const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
-    label.textContent = useRomanPrimary ? (w.romanText || w.text) : w.text;
-    inner.appendChild(label);
+    btn.textContent = useRomanPrimary ? (w.romanText || w.text) : w.text;
 
-    const glyphEl = this._createWarpGlyphNode(w.glyph);
-    if (glyphEl) inner.appendChild(glyphEl);
-
-    btn.appendChild(inner);
     btn.addEventListener("click", () => {
       if (w.start >= 0) {
         this.userScrolling = false;
@@ -671,12 +641,10 @@ export class LyricsEngine {
   }
 
   _clearWarpNodes() {
-    for (const timerId of this._warpExitTimers) {
-      clearTimeout(timerId);
-    }
-    this._warpExitTimers = [];
     this.warpNodeMap.clear();
     if (this.warpStageEl) this.warpStageEl.innerHTML = "";
+    this._warpZCursor = null;
+    this._warpActiveSegWordIdx = -1;
   }
 
   _updateWarpDualCaption(lineIdx) {
@@ -713,97 +681,151 @@ export class LyricsEngine {
     const activeW = segWords[pos.segWordIdx];
     if (!activeW) return;
 
+    const prevSegIdx = this.activeWarpSegmentIdx;
+    const prevFlatIdx = this.activeWarpWordIdx;
+    const segChanged = prevSegIdx !== pos.segIdx;
+    const bigJump = prevFlatIdx >= 0 && Math.abs(activeW.flatIdx - prevFlatIdx) > 2;
+
+    this.activeWarpSegmentIdx = pos.segIdx;
+    this.activeWarpWordIdx = activeW.flatIdx;
+    this._warpActiveSegWordIdx = pos.segWordIdx;
     this.activeLineIdx = activeW.lineIdx;
     this.activeWordIdx = activeW.wordIdx;
     this._updateWarpDualCaption(activeW.lineIdx);
 
-    const flatIdx = activeW.flatIdx;
-    const prevFlatIdx = this.activeWarpWordIdx;
-    const prevSegIdx = this.activeWarpSegmentIdx;
-
-    if (flatIdx === prevFlatIdx && pos.segIdx === prevSegIdx) {
-      return;
+    if (activeW.flatIdx !== prevFlatIdx || segChanged) {
+      this.warpEpoch += 1;
     }
 
-    const isSequentialStep =
-      prevFlatIdx >= 0 &&
-      pos.segIdx === prevSegIdx &&
-      flatIdx > prevFlatIdx &&
-      flatIdx - prevFlatIdx <= 2;
-
-    this.activeWarpWordIdx = flatIdx;
-    this.activeWarpSegmentIdx = pos.segIdx;
-    this.warpEpoch += 1;
-
-    const maxAhead = 3;
-    const desiredStart = pos.segWordIdx;
-    const desiredEnd = Math.min(segWords.length - 1, pos.segWordIdx + maxAhead);
-
-    if (!isSequentialStep) {
+    if (segChanged || bigJump) {
       this._clearWarpNodes();
-      for (let i = desiredStart; i <= desiredEnd; i++) {
-        const item = segWords[i];
-        const depth = i - pos.segWordIdx;
-        const node = this._buildWarpWordNode(item, depth);
-        node.classList.toggle("is-active", depth === 0);
-        this.warpStageEl.appendChild(node);
-        this.warpNodeMap.set(item.flatIdx, { el: node, exiting: false });
-      }
-      return;
+      this._warpActiveSegWordIdx = pos.segWordIdx;
     }
 
-    const activeSet = new Set();
-    for (let i = desiredStart; i <= desiredEnd; i++) {
-      activeSet.add(segWords[i].flatIdx);
+    const winStart = Math.max(0, pos.segWordIdx - 1);
+    const winEnd = Math.min(segWords.length - 1, pos.segWordIdx + 4);
+    const wanted = new Set();
+    for (let i = winStart; i <= winEnd; i++) {
+      wanted.add(segWords[i].flatIdx);
     }
 
-    // Mark words behind the new active word as exiting (-1) so they rush past the camera
-    for (const [keyIdx, rec] of this.warpNodeMap.entries()) {
-      if (keyIdx < flatIdx && !rec.exiting) {
-        rec.exiting = true;
-        rec.el.classList.remove("is-active");
-        rec.el.classList.add("is-exiting");
-        rec.el.setAttribute("data-depth", "-1");
-        const timerId = setTimeout(() => {
-          rec.el.remove();
-          if (this.warpNodeMap.get(keyIdx) === rec) {
-            this.warpNodeMap.delete(keyIdx);
-          }
-        }, 360);
-        this._warpExitTimers.push(timerId);
-      } else if (keyIdx >= flatIdx && !activeSet.has(keyIdx)) {
+    for (const [flatKey, rec] of this.warpNodeMap.entries()) {
+      if (!wanted.has(flatKey) && rec.item.segWordIdx >= pos.segWordIdx) {
         rec.el.remove();
-        this.warpNodeMap.delete(keyIdx);
+        this.warpNodeMap.delete(flatKey);
+      } else if (flatKey < activeW.flatIdx - 2) {
+        rec.el.remove();
+        this.warpNodeMap.delete(flatKey);
       }
     }
 
-    // Advance existing approaching nodes and spawn any new far-horizon node
-    for (let i = desiredStart; i <= desiredEnd; i++) {
+    for (let i = winStart; i <= winEnd; i++) {
       const item = segWords[i];
       const depth = i - pos.segWordIdx;
-      const existing = this.warpNodeMap.get(item.flatIdx);
-      if (existing) {
-        existing.exiting = false;
-        existing.el.classList.remove("is-exiting");
-        existing.el.classList.toggle("is-active", depth === 0);
-        existing.el.setAttribute("data-depth", String(depth));
-      } else {
-        const spawnDepth = depth >= 3 ? 4 : depth + 1;
-        const node = this._buildWarpWordNode(item, spawnDepth);
-        node.classList.toggle("is-active", depth === 0);
-        this.warpStageEl.appendChild(node);
-        this.warpNodeMap.set(item.flatIdx, { el: node, exiting: false });
-        // Trigger smooth entry transition from horizon depth
-        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-          window.requestAnimationFrame(() => {
-            if (this.warpNodeMap.get(item.flatIdx)?.el === node) {
-              node.setAttribute("data-depth", String(depth));
-            }
-          });
-        } else {
-          node.setAttribute("data-depth", String(depth));
-        }
+      let rec = this.warpNodeMap.get(item.flatIdx);
+      if (!rec) {
+        // Don't spawn already-exiting words on cold entry unless stepping sequentially
+        if (i < pos.segWordIdx && (segChanged || bigJump || prevFlatIdx < 0)) continue;
+        const btn = this._buildWarpWordNode(item, depth);
+        this.warpStageEl.appendChild(btn);
+        rec = { el: btn, item, scatter: computeWarpWordScatter(item.flatIdx) };
+        this.warpNodeMap.set(item.flatIdx, rec);
       }
+      rec.el.setAttribute("data-depth", String(depth));
+      rec.el.classList.toggle("is-active", depth === 0);
+      rec.el.classList.toggle("is-exiting", depth < 0);
+    }
+
+    const dur = Math.max(0.08, activeW.end - activeW.start);
+    const p = Math.min(1, Math.max(0, (t - activeW.start) / dur));
+    this._warpZTarget = pos.segWordIdx + p * 0.14;
+
+    if (this._warpZCursor === null || segChanged || bigJump) {
+      this._warpZCursor = this._warpZTarget;
+      const vpW = Math.max(240, Number(this.viewport?.clientWidth) || 640);
+      const vpH = Math.max(200, Number(this.viewport?.clientHeight) || 480);
+      this.applyWarpFrame(vpW, vpH, 1, 0);
+    }
+  }
+
+  applyWarpFrame(width, height, dt = 0.016, beat = 0) {
+    if (!this.isWarpStageActive() || !this.warpNodeMap.size) return;
+    const w = Math.max(240, Number(width) || 640);
+    const h = Math.max(200, Number(height) || 480);
+
+    if (this._warpZCursor === null) {
+      this._warpZCursor = this._warpZTarget;
+    } else {
+      const follow = 1 - Math.exp(-Math.max(0.001, dt) * 10.5);
+      this._warpZCursor += (this._warpZTarget - this._warpZCursor) * follow;
+    }
+
+    const cx = w * 0.5;
+    const vanishY = h * 0.21;
+    const heroY = h * 0.55;
+
+    for (const [flatKey, rec] of this.warpNodeMap.entries()) {
+      const { el, item, scatter } = rec;
+      const d = item.segWordIdx - this._warpZCursor;
+
+      if (d < -1.12 && item.segWordIdx < this._warpActiveSegWordIdx) {
+        el.remove();
+        this.warpNodeMap.delete(flatKey);
+        continue;
+      }
+
+      let screenX = cx;
+      let screenY = heroY;
+      let scale = 1;
+      let stretchY = 1;
+      let tiltDeg = 0;
+      let blurPx = 0;
+      let opacity = 1;
+      let zIndex = 4;
+      let isHero = false;
+      let isExiting = false;
+
+      if (d < -0.14) {
+        isExiting = true;
+        isHero = true;
+        const exitP = Math.min(1, Math.max(0, (-d - 0.14) / 0.88));
+        const easeExit = Math.pow(exitP, 1.24);
+        scale = 1.0 + easeExit * 1.42;
+        stretchY = 1.0 + easeExit * 0.28;
+        screenX = cx + scatter.xNorm * w * 0.34 + scatter.exitDirX * w * easeExit * 0.54;
+        screenY = heroY + scatter.yNorm * h * 0.06 + easeExit * h * 0.42;
+        tiltDeg = scatter.exitTiltDeg * easeExit;
+        blurPx = easeExit * 13.5;
+        opacity = Math.max(0, 1 - Math.pow(exitP, 1.32));
+        zIndex = 8;
+      } else if (d <= 0.38) {
+        const clampedPos = Math.max(0, d);
+        const heroT = Math.min(1, Math.max(0, 1 - clampedPos / 0.38));
+        isHero = d <= 0.32;
+        scale = (1.0 - clampedPos * 0.62) * (1 + beat * 0.045 * heroT);
+        screenX = cx + scatter.xNorm * w * (0.28 + clampedPos * 0.22);
+        screenY = heroY - clampedPos * h * 0.23 + scatter.yNorm * h * 0.05;
+        blurPx = clampedPos * 0.85;
+        opacity = 1 - clampedPos * 0.16;
+        zIndex = 6;
+      } else {
+        const z = 1.0 + (d - 0.22) * 0.68;
+        const persp = 1 / z;
+        scale = Math.min(0.76, Math.max(0.2, persp * 0.84));
+        screenX = cx + scatter.xNorm * w * (0.56 * persp + 0.14);
+        screenY = vanishY + (heroY - vanishY) * Math.pow(persp, 1.08) + scatter.yNorm * h * 0.08 * persp;
+        blurPx = Math.min(3.0, Math.max(0.2, (d - 0.38) * 0.9));
+        opacity = Math.min(0.86, Math.max(0.14, 0.88 - (d - 0.38) * 0.21));
+        zIndex = Math.max(1, Math.round(5 - d));
+      }
+
+      el.classList.toggle("is-hero", isHero);
+      el.classList.toggle("is-exiting", isExiting);
+      el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${tiltDeg.toFixed(2)}deg) scale(${scale.toFixed(3)}, ${(scale * stretchY).toFixed(3)})`;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.filter = blurPx > 0.1 ? `blur(${blurPx.toFixed(2)}px)` : "none";
+      el.style.zIndex = String(zIndex);
+      el.style.pointerEvents = !isExiting && opacity > 0.12 ? "auto" : "none";
     }
   }
 
