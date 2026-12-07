@@ -1,6 +1,6 @@
 /**
  * AURA Lyrics FX Engine — style registry, deterministic spatial geometry helpers,
- * and audio-reactive Canvas 2D renderer for Star Constellation & Aerial Floating lyrics.
+ * and audio-reactive Canvas 2D renderer for Constellation, Aerial, Warp, and Wave lyrics.
  */
 
 export const LYRICS_STYLES = {
@@ -28,6 +28,24 @@ export const LYRICS_STYLES = {
     shortLabel: "Aerial",
     description: "Weightless drifting verse",
   },
+  warp: {
+    id: "warp",
+    label: "Warp",
+    shortLabel: "Warp",
+    description: "3D Z-depth word tunnel",
+  },
+  wave: {
+    id: "wave",
+    label: "Wave",
+    shortLabel: "Wave",
+    description: "Luminous audio ribbon flow",
+  },
+  collage: {
+    id: "collage",
+    label: "Collage",
+    shortLabel: "Collage",
+    description: "Kinetic editorial cutouts",
+  },
 };
 
 const STYLE_ALIASES = {
@@ -42,6 +60,23 @@ const STYLE_ALIASES = {
   float: "aerial",
   floating: "aerial",
   "aerial-floating": "aerial",
+  depth: "warp",
+  tunnel: "warp",
+  "3d": "warp",
+  "3d-tunnel": "warp",
+  "depth-tunnel": "warp",
+  hyperspace: "warp",
+  zoom: "warp",
+  ribbon: "wave",
+  "wave-ribbon": "wave",
+  "audio-wave": "wave",
+  sine: "wave",
+  ransom: "collage",
+  poster: "collage",
+  cutout: "collage",
+  editorial: "collage",
+  zine: "collage",
+  "kinetic-poster": "collage",
 };
 
 const INTENSITY_SCALE = {
@@ -309,6 +344,299 @@ export function buildConstellationStars(width, height, count = 52, random = Math
   return stars;
 }
 
+const GLYPH_WORD_GROUPS = [
+  ["arrow-down", ["down", "low", "lower", "below", "fall", "falling", "fell", "drop", "dropping", "sink", "deep", "deeper", "under", "underneath", "beneath", "downward"]],
+  ["arrow-up", ["up", "high", "higher", "rise", "rising", "sky", "heaven", "above", "fly", "flying", "float", "floating", "lift", "soar", "climb", "top"]],
+  ["music", ["song", "songs", "music", "sing", "singing", "melody", "tune", "rhythm", "beat", "chorus", "verse", "sound", "lyrics", "chord", "note", "symphony"]],
+  ["clock", ["time", "times", "clock", "hour", "hours", "minute", "minutes", "second", "seconds", "moment", "wait", "waiting", "midnight", "forever", "late", "early"]],
+  ["heart", ["heart", "love", "loving", "loved", "kiss", "kisses", "soul", "darling", "romance", "adore", "feel", "feeling"]],
+  ["star", ["star", "stars", "light", "lights", "shine", "shining", "glow", "glowing", "spark", "bright", "sun", "sunlight", "gold"]],
+  ["moon", ["moon", "moonlight", "night", "nights", "dream", "dreams", "dreaming", "sleep", "dark", "darkness", "shadow"]],
+  ["arrow-right", ["run", "running", "fast", "rush", "away", "far", "forward", "ahead", "drive"]],
+];
+
+const GLYPH_WORD_MAP = (() => {
+  const map = new Map();
+  for (const [glyph, list] of GLYPH_WORD_GROUPS) {
+    for (const word of list) map.set(word, glyph);
+  }
+  return map;
+})();
+
+const COLLAGE_CONNECTOR_WORDS = new Set([
+  "a", "an", "and", "as", "at", "be", "but", "by", "for", "from",
+  "in", "into", "is", "it", "its", "my", "no", "nor", "of", "on",
+  "onto", "or", "our", "out", "so", "than", "that", "the", "their",
+  "this", "to", "too", "up", "us", "via", "was", "we", "were",
+  "with", "you", "your",
+]);
+
+export function getWordContextualGlyph(rawText) {
+  const cleaned = String(rawText || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
+  if (!cleaned) return null;
+  return GLYPH_WORD_MAP.get(cleaned) || null;
+}
+
+export function buildWordFlowSegments(lines = [], maxGapSec = 2.1) {
+  if (!Array.isArray(lines) || !lines.length) return { segments: [], words: [] };
+  const segments = [];
+  const flatWords = [];
+  let curWords = [];
+  let prevEnd = -1;
+
+  const flushSegment = () => {
+    if (!curWords.length) return;
+    const first = curWords[0];
+    const last = curWords[curWords.length - 1];
+    segments.push({
+      segmentIdx: segments.length,
+      start: first.start,
+      end: Math.max(last.end, first.start + 0.3),
+      words: curWords,
+    });
+    curWords = [];
+  };
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (!line) continue;
+    const rawWords = Array.isArray(line.words) && line.words.length
+      ? line.words
+      : String(line.text || "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((t) => ({ text: t, start: line.start ?? 0, end: line.end ?? (line.start ?? 0) + 2 }));
+
+    const romanList = Array.isArray(line.romanWords) ? line.romanWords : [];
+    const lineStart = Number(line.start) || 0;
+    const lineEnd = Number(line.end) || lineStart + 1.5;
+
+    if (curWords.length > 0 && prevEnd >= 0 && lineStart - prevEnd >= maxGapSec) {
+      flushSegment();
+    }
+
+    for (let wIdx = 0; wIdx < rawWords.length; wIdx++) {
+      const w = rawWords[wIdx];
+      const text = String(w?.text || "").trim();
+      if (!text) continue;
+      const start = Number.isFinite(Number(w.start)) ? Number(w.start) : lineStart;
+      const end = Math.max(start + 0.08, Number.isFinite(Number(w.end)) ? Number(w.end) : lineEnd);
+      if (curWords.length > 0 && prevEnd >= 0 && start - prevEnd >= maxGapSec) {
+        flushSegment();
+      }
+      const romanText = String(romanList[wIdx]?.text || text).trim() || text;
+      const item = {
+        text,
+        romanText,
+        glyph: getWordContextualGlyph(romanText) || getWordContextualGlyph(text),
+        start,
+        end,
+        lineIdx,
+        wordIdx: wIdx,
+        segmentIdx: segments.length,
+        segWordIdx: curWords.length,
+        flatIdx: flatWords.length,
+      };
+      curWords.push(item);
+      flatWords.push(item);
+      prevEnd = Math.max(prevEnd, end);
+    }
+    prevEnd = Math.max(prevEnd, lineEnd);
+  }
+
+  flushSegment();
+  return { segments, words: flatWords };
+}
+
+export function buildWarpDust(width, height, count = 68, random = Math.random) {
+  const total = clamp(Math.round(Number(count) || 0), 0, 140);
+  const dust = [];
+  for (let i = 0; i < total; i++) {
+    const tier = random();
+    dust.push({
+      angle: random() * Math.PI * 2,
+      radiusNorm: 0.04 + Math.pow(random(), 0.72) * 1.04,
+      speed: 0.08 + random() * 0.24,
+      size: tier > 0.85 ? 1.5 + random() * 0.9 : 0.65 + random() * 0.95,
+      alpha: tier > 0.85 ? 0.34 + random() * 0.34 : 0.14 + random() * 0.26,
+      phase: random() * Math.PI * 2,
+    });
+  }
+  return dust;
+}
+
+export function computeWaveY(x, width, centerY, elapsed = 0, beat = 0, intensity = 1) {
+  const w = Math.max(1, Number(width) || 640);
+  const cy = Number(centerY) || 260;
+  const u = clamp((Number(x) || 0) / w, 0, 1);
+  const dxNorm = (u - 0.5) * 2;
+  const env = 0.32 + 0.68 * Math.sin(u * Math.PI);
+  const crest = -20 * (1 + beat * 0.26) * intensity * Math.exp(-(dxNorm * dxNorm) / 0.16);
+  const harmonic = -10 * intensity * Math.cos(dxNorm * Math.PI * 2.15) * env;
+  const ripple = 5.5 * intensity * Math.sin(u * Math.PI * 3.4 - elapsed * 1.45) * env * (1 + beat * 0.3);
+  return cy + crest + harmonic + ripple;
+}
+
+export function computeWaveSlopeDeg(x, width, centerY, elapsed = 0, beat = 0, intensity = 1) {
+  const y1 = computeWaveY(x - 6, width, centerY, elapsed, beat, intensity);
+  const y2 = computeWaveY(x + 6, width, centerY, elapsed, beat, intensity);
+  return Math.atan2(y2 - y1, 12) * (180 / Math.PI);
+}
+
+export function buildCollageChunks(lines = [], maxWordsPerCard = 8) {
+  if (!Array.isArray(lines) || !lines.length) return [];
+  const cap = clamp(Math.round(Number(maxWordsPerCard) || 8), 3, 12);
+  const chunks = [];
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (!line) continue;
+    const rawWords = Array.isArray(line.words) && line.words.length
+      ? line.words
+      : String(line.text || "")
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .map((t) => ({ text: t, start: line.start ?? 0, end: line.end ?? (line.start ?? 0) + 2 }));
+
+    const romanList = Array.isArray(line.romanWords) ? line.romanWords : [];
+    const words = rawWords.map((w, wIdx) => ({
+      text: String(w?.text || "").trim(),
+      romanText: String(romanList[wIdx]?.text || w?.text || "").trim(),
+      start: Number.isFinite(Number(w?.start)) ? Number(w.start) : Number(line.start) || 0,
+      end: Math.max(
+        (Number.isFinite(Number(w?.start)) ? Number(w.start) : Number(line.start) || 0) + 0.08,
+        Number.isFinite(Number(w?.end)) ? Number(w.end) : Number(line.end) || 0
+      ),
+      lineIdx,
+      wordIdx: wIdx,
+    })).filter((w) => w.text);
+
+    if (!words.length) continue;
+
+    if (words.length <= cap) {
+      chunks.push({
+        chunkIdx: chunks.length,
+        lineIdx,
+        start: words[0].start,
+        end: words[words.length - 1].end,
+        romanLineText: line.hasIndic && line.romanText && line.romanText !== line.text ? line.romanText : "",
+        words,
+      });
+    } else {
+      const numParts = Math.ceil(words.length / cap);
+      const partSize = Math.ceil(words.length / numParts);
+      for (let off = 0; off < words.length; off += partSize) {
+        const slice = words.slice(off, off + partSize);
+        if (!slice.length) continue;
+        chunks.push({
+          chunkIdx: chunks.length,
+          lineIdx,
+          start: slice[0].start,
+          end: slice[slice.length - 1].end,
+          romanLineText: line.hasIndic && line.romanText && line.romanText !== line.text ? line.romanText : "",
+          words: slice,
+        });
+      }
+    }
+  }
+  return chunks;
+}
+
+export function buildCollageLineTokens(words = [], seedIdx = 0, useRomanPrimary = false) {
+  if (!Array.isArray(words) || !words.length) return [];
+  const total = words.length;
+  const rng = mulberry32((seedIdx + 17) * 2654435761);
+  const lastContentIdx = (() => {
+    for (let i = total - 1; i >= 0; i--) {
+      const raw = String(useRomanPrimary ? (words[i].romanText || words[i].text) : words[i].text)
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      if (!COLLAGE_CONNECTOR_WORDS.has(raw) || total === 1) return i;
+    }
+    return total - 1;
+  })();
+
+  let prevContentVariant = "";
+  let prevWasConnector = false;
+  const cutoutVariants = ["cutout-dark", "cutout-cream", "cutout-ash"];
+
+  return words.map((w, idx) => {
+    const rawText = String(useRomanPrimary ? (w.romanText || w.text) : w.text).trim();
+    const cleaned = rawText.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const r1 = rng();
+    const r2 = rng();
+
+    const isConnector =
+      total > 2 &&
+      idx > 0 &&
+      idx !== lastContentIdx &&
+      !prevWasConnector &&
+      cleaned.length > 0 &&
+      cleaned.length <= 5 &&
+      COLLAGE_CONNECTOR_WORDS.has(cleaned);
+
+    let variant = "hero-plain";
+    let casing = "keep";
+    let tiltDeg = Math.round(((r1 - 0.5) * 5.6) * 10) / 10;
+    let offsetY = Math.round(((r2 - 0.5) * 4.5) * 10) / 10;
+
+    if (isConnector) {
+      variant = "connector-italic";
+      casing = "lower";
+      tiltDeg = Math.round(((r1 - 0.5) * 4.2) * 10) / 10;
+      offsetY = -4;
+      prevWasConnector = true;
+    } else {
+      prevWasConnector = false;
+      if (idx === lastContentIdx && total > 1) {
+        variant = seedIdx % 3 !== 2 ? "cutout-cream" : "cutout-dark";
+        if (variant === prevContentVariant) {
+          variant = variant === "cutout-cream" ? "cutout-dark" : "cutout-cream";
+        }
+      } else if (idx === 0) {
+        variant = seedIdx % 4 === 3 ? "cutout-dark" : "hero-plain";
+      } else {
+        const useBox = prevContentVariant === "hero-plain" ? r1 < 0.72 : r1 < 0.48;
+        if (useBox) {
+          const pool = cutoutVariants.filter((v) => v !== prevContentVariant);
+          variant = pool[Math.floor(r2 * pool.length) % pool.length];
+        } else {
+          variant = "hero-plain";
+        }
+      }
+
+      if (variant === "cutout-cream") {
+        casing = "upper";
+      } else if (variant === "cutout-dark") {
+        casing = cleaned.length >= 5 || r2 > 0.55 ? "upper" : "lower";
+      } else if (variant === "cutout-ash") {
+        casing = "lower";
+      } else {
+        casing = idx === 0 && seedIdx % 3 === 0 ? "lower" : r2 > 0.38 ? "upper" : "lower";
+      }
+      prevContentVariant = variant;
+    }
+
+    let displayText = rawText;
+    if (casing === "upper") displayText = rawText.toUpperCase();
+    else if (casing === "lower") displayText = rawText.toLowerCase();
+
+    return {
+      ...w,
+      displayText,
+      variant,
+      casing,
+      tiltDeg,
+      offsetY,
+    };
+  });
+}
+
 export function buildAerialMotes(width, height, count = 34, random = Math.random) {
   const w = Math.max(120, Number(width) || 640);
   const h = Math.max(120, Number(height) || 640);
@@ -393,8 +721,11 @@ export class LyricsFxOverlay {
     this.elapsed = 0;
     this.stars = [];
     this.motes = [];
+    this.warpDust = [];
     this.shootingStar = null;
     this.lastDownbeatTrigger = 0;
+    this._warpBurst = 0;
+    this._lastWarpEpoch = -1;
     this._skyGroupKey = "";
     this._skyLayout = [];
     this._skyEdges = [];
@@ -420,7 +751,11 @@ export class LyricsFxOverlay {
     const next = normalizeLyricsStyle(style);
     if (this.style === next) return;
     this.style = next;
-    const activeCanvas = next === "constellation" || next === "aerial";
+    const activeCanvas =
+      next === "constellation" ||
+      next === "aerial" ||
+      next === "warp" ||
+      next === "wave";
     this.canvas?.classList.toggle("hidden", !activeCanvas);
     if (!activeCanvas) {
       this.clear();
@@ -466,6 +801,10 @@ export class LyricsFxOverlay {
     const moteTarget = clamp(Math.round((this.width * this.height) / 14500), 18, 46);
     if (forceResize || Math.abs(this.motes.length - moteTarget) > 6) {
       this.motes = buildAerialMotes(this.width, this.height, moteTarget);
+    }
+    const dustTarget = clamp(Math.round((this.width * this.height) / 6800), 34, 96);
+    if (forceResize || Math.abs(this.warpDust.length - dustTarget) > 10) {
+      this.warpDust = buildWarpDust(this.width, this.height, dustTarget);
     }
   }
 
@@ -996,8 +1335,202 @@ export class LyricsFxOverlay {
     }
   }
 
+  _renderWarp(ctx, dt, state) {
+    const w = this.width;
+    const h = this.height;
+    const inten = INTENSITY_SCALE[this.intensity] ?? 1.0;
+    const { high = 0, beatPulse = 0, isPlaying = false } = state;
+    const beat = this.beatSync && isPlaying ? beatPulse : 0;
+    const reduced = Boolean(this._reducedMotionQuery?.matches);
+
+    const engine = this.lyricsEngine;
+    const epoch = engine?.warpEpoch ?? 0;
+    if (epoch !== this._lastWarpEpoch) {
+      if (this._lastWarpEpoch >= 0 && !reduced) {
+        this._warpBurst = Math.min(1.6, this._warpBurst + 0.95);
+      }
+      this._lastWarpEpoch = epoch;
+    }
+    this._warpBurst = Math.max(0, this._warpBurst - dt * 2.8);
+
+    const cx = w * 0.5;
+    const cy = h * 0.36;
+    const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
+    const ink = this.brightMode ? [49, 32, 89] : [248, 250, 252];
+    const tint = this.brightMode ? [124, 58, 237] : this._accent2;
+
+    // Subtle radial depth mist around the vanishing point
+    const mistR = Math.min(w, h) * 0.52;
+    const mist = ctx.createRadialGradient(cx, cy, 0, cx, cy, mistR);
+    mist.addColorStop(0, rgba(this.brightMode ? tint : ink, (0.065 + beat * 0.03) * inten));
+    mist.addColorStop(0.45, rgba(tint, (0.025 + high * 0.02) * inten));
+    mist.addColorStop(1, rgba(tint, 0));
+    ctx.fillStyle = mist;
+    ctx.beginPath();
+    ctx.arc(cx, cy, mistR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radial starfield dust streaking outward from Z-vanishing point
+    const speedFactor = isPlaying ? 1 + this._warpBurst * 2.15 + beat * 0.55 : 0.25;
+    for (const d of this.warpDust) {
+      const prevR = d.radiusNorm;
+      if (!reduced) {
+        d.radiusNorm += d.speed * (0.28 + d.radiusNorm * 1.35) * speedFactor * dt;
+        if (d.radiusNorm > 1.08) {
+          d.radiusNorm = 0.03 + Math.random() * 0.06;
+        }
+      }
+      const rPx = d.radiusNorm * maxR;
+      const x = cx + Math.cos(d.angle) * rPx;
+      const y = cy + Math.sin(d.angle) * rPx;
+      if (x < -16 || x > w + 16 || y < -16 || y > h + 16) continue;
+
+      const twinkle = 0.65 + 0.35 * Math.sin(this.elapsed * 2.1 + d.phase);
+      const edgeFade = clamp(d.radiusNorm * 3.4, 0, 1) * clamp((1.08 - d.radiusNorm) * 4.5, 0, 1);
+      const alpha = clamp(d.alpha * twinkle * edgeFade * inten, 0.02, 0.78);
+
+      const streakLen = (!reduced && (this._warpBurst > 0.15 || d.radiusNorm > 0.25))
+        ? Math.min(28, Math.max(0, (d.radiusNorm - prevR) * maxR * 1.4 + this._warpBurst * 12 * d.radiusNorm))
+        : 0;
+
+      if (streakLen > 1.5) {
+        const tailR = Math.max(0, rPx - streakLen);
+        const tx = cx + Math.cos(d.angle) * tailR;
+        const ty = cy + Math.sin(d.angle) * tailR;
+        const grad = ctx.createLinearGradient(tx, ty, x, y);
+        grad.addColorStop(0, rgba(ink, 0));
+        grad.addColorStop(1, rgba(ink, alpha * 0.9));
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = d.size * (0.65 + d.radiusNorm * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = rgba(ink, alpha);
+        ctx.beginPath();
+        ctx.arc(x, y, d.size * (0.65 + d.radiusNorm * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  _renderWave(ctx, dt, state) {
+    const w = this.width;
+    const h = this.height;
+    const inten = INTENSITY_SCALE[this.intensity] ?? 1.0;
+    const { mid = 0, beatPulse = 0, isPlaying = false } = state;
+    const beat = this.beatSync && isPlaying ? beatPulse : 0;
+    const reduced = Boolean(this._reducedMotionQuery?.matches);
+    const tWave = reduced ? 0 : this.elapsed;
+
+    const engine = this.lyricsEngine;
+    const colRect = this.colEl.getBoundingClientRect();
+    const vpRect = this.viewportEl ? this.viewportEl.getBoundingClientRect() : colRect;
+    const vpOffsetX = vpRect.left - colRect.left;
+    const vpOffsetY = vpRect.top - colRect.top;
+    const vpW = Math.max(240, vpRect.width || w);
+    const vpH = Math.max(200, vpRect.height || h);
+
+    const waveCenterY = vpOffsetY + vpH * 0.57;
+    const ampScale = (0.88 + mid * 0.25) * inten;
+    const coreInk = this.brightMode ? [49, 32, 89] : [255, 255, 255];
+    const haloTint = this.brightMode ? [124, 58, 237] : this._accent2;
+
+    // 1. Secondary ghostly harmonic filament weaving subtly with the main wave
+    const samples = 88;
+    ctx.save();
+    const makeHorizontalFade = (alphaMid, alphaCenter) => {
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0, rgba(coreInk, 0));
+      g.addColorStop(0.12, rgba(coreInk, alphaMid));
+      g.addColorStop(0.5, rgba(coreInk, alphaCenter));
+      g.addColorStop(0.88, rgba(coreInk, alphaMid));
+      g.addColorStop(1, rgba(coreInk, 0));
+      return g;
+    };
+
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const x = u * w;
+      const localX = x - vpOffsetX;
+      const baseY = computeWaveY(localX, vpW, waveCenterY, tWave, beat, ampScale);
+      const env = Math.sin(u * Math.PI);
+      const ghostOffset = (9 * Math.sin(u * Math.PI * 3.1 + tWave * 1.15) - 5 * Math.cos(u * Math.PI * 1.8 - tWave * 0.7)) * env * ampScale;
+      const y = baseY + ghostOffset;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = makeHorizontalFade(0.14 * inten, 0.34 * inten);
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.strokeStyle = makeHorizontalFade(0.22 * inten, 0.44 * inten);
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+
+    // 2. Primary glowing wave filament (soft outer aura + bright crisp core)
+    ctx.beginPath();
+    for (let i = 0; i <= samples; i++) {
+      const u = i / samples;
+      const x = u * w;
+      const localX = x - vpOffsetX;
+      const y = computeWaveY(localX, vpW, waveCenterY, tWave, beat, ampScale);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    const glowGrad = ctx.createLinearGradient(0, 0, w, 0);
+    glowGrad.addColorStop(0, rgba(haloTint, 0));
+    glowGrad.addColorStop(0.14, rgba(haloTint, 0.14 * inten));
+    glowGrad.addColorStop(0.5, rgba(coreInk, 0.28 * inten));
+    glowGrad.addColorStop(0.86, rgba(haloTint, 0.14 * inten));
+    glowGrad.addColorStop(1, rgba(haloTint, 0));
+    ctx.strokeStyle = glowGrad;
+    ctx.lineWidth = 9 + beat * 3;
+    ctx.stroke();
+
+    ctx.strokeStyle = makeHorizontalFade(0.28 * inten, 0.56 * inten);
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    ctx.strokeStyle = makeHorizontalFade(0.45 * inten, 0.94 * inten);
+    ctx.lineWidth = 1.45;
+    ctx.stroke();
+
+    // 3. Center starlight spark anchored directly beneath the active spotlight word
+    const sparkLocalX = vpW * 0.5;
+    const sparkX = vpOffsetX + sparkLocalX;
+    const sparkY = computeWaveY(sparkLocalX, vpW, waveCenterY, tWave, beat, ampScale);
+    const haloR = (18 + beat * 11) * inten;
+    const sparkGlow = ctx.createRadialGradient(sparkX, sparkY, 0, sparkX, sparkY, haloR);
+    sparkGlow.addColorStop(0, rgba(coreInk, 0.95));
+    sparkGlow.addColorStop(0.35, rgba(haloTint, 0.48 * inten));
+    sparkGlow.addColorStop(1, rgba(haloTint, 0));
+    ctx.fillStyle = sparkGlow;
+    ctx.beginPath();
+    ctx.arc(sparkX, sparkY, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = rgba(coreInk, 0.98);
+    this._drawFourPointStar(ctx, sparkX, sparkY, 5.2 + beat * 2.4, 1.35, 0);
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Synchronize 60fps word ribbon positions along the exact same wave curve
+    if (engine?.isWaveStageActive?.()) {
+      engine.applyWaveFrame?.(vpW, vpH, dt, tWave, beat, ampScale);
+    }
+  }
+
   render(nowMs = performance.now(), state = {}) {
-    if (this.style !== "constellation" && this.style !== "aerial") return;
+    if (
+      this.style !== "constellation" &&
+      this.style !== "aerial" &&
+      this.style !== "warp" &&
+      this.style !== "wave"
+    ) {
+      return;
+    }
     if (!this.ctx || !this.canvas || !this.colEl) return;
 
     if (this.width < 10 || this.height < 10) {
@@ -1020,6 +1553,10 @@ export class LyricsFxOverlay {
       this._renderConstellation(ctx, dt, state);
     } else if (this.style === "aerial") {
       this._renderAerial(ctx, dt, state);
+    } else if (this.style === "warp") {
+      this._renderWarp(ctx, dt, state);
+    } else if (this.style === "wave") {
+      this._renderWave(ctx, dt, state);
     }
   }
 }

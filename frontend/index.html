@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=31" />
+  <link rel="stylesheet" href="/css/styles.css?v=32" />
 
   <script type="importmap">
     {
@@ -440,6 +440,33 @@
                       <small>Weightless drifting verse</small>
                     </span>
                   </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="warp" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 12L4 5m8 7l8-7m-8 7l-8 7m8-7l8 7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Warp</strong>
+                      <small>3D Z-depth word tunnel</small>
+                    </span>
+                  </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="wave" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 14c3.2 0 4.5-4.5 10-4.5S18.8 14 22 14"/><circle cx="12" cy="9.5" r="2.1" fill="currentColor"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Wave</strong>
+                      <small>Luminous audio ribbon flow</small>
+                    </span>
+                  </button>
+                  <button type="button" class="lyric-style-option" data-lyrics-style="collage" role="menuitemradio" aria-checked="false">
+                    <span class="lyric-style-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="9" height="6" rx="1.2" transform="rotate(-5 7.5 7.5)" fill="currentColor"/><rect x="11.5" y="12.5" width="9.5" height="6.5" rx="1.2" transform="rotate(4 16.2 15.7)" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                    </span>
+                    <span class="lyric-style-meta">
+                      <strong>Collage</strong>
+                      <small>Kinetic editorial cutouts</small>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -702,6 +729,9 @@
               <button type="button" data-lyrics-style="terminal" class="lyric-style-btn">Terminal</button>
               <button type="button" data-lyrics-style="constellation" class="lyric-style-btn">Constellation</button>
               <button type="button" data-lyrics-style="aerial" class="lyric-style-btn">Aerial</button>
+              <button type="button" data-lyrics-style="warp" class="lyric-style-btn">Warp</button>
+              <button type="button" data-lyrics-style="wave" class="lyric-style-btn">Wave</button>
+              <button type="button" data-lyrics-style="collage" class="lyric-style-btn">Collage</button>
             </div>
           </div>
           <div class="fx-toggle-row">
@@ -1006,6 +1036,6 @@
   <div id="yt-player-box" style="position:fixed;bottom:0;left:-320px;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=32"></script>
+  <script type="module" src="/js/app.js?v=33"></script>
 </body>
 </html>

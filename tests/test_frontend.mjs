@@ -54,13 +54,20 @@ import {
 import {
   LYRICS_STYLES,
   buildAerialMotes,
+  buildCollageChunks,
+  buildCollageLineTokens,
   buildConstellationEdges,
   buildConstellationGroups,
   buildConstellationStars,
+  buildWarpDust,
+  buildWordFlowSegments,
   computeAerialMotion,
   computeConstellationOffset,
+  computeWaveSlopeDeg,
+  computeWaveY,
   computeWordStarOffsetY,
   formatTerminalTimestamp,
+  getWordContextualGlyph,
   layoutConstellationStars,
   normalizeLyricsStyle,
 } from "../frontend/js/lyrics-fx.js";
@@ -545,8 +552,13 @@ test("lyrics-fx normalizes styles, formats terminal timestamps, and computes con
   assert.equal(normalizeLyricsStyle("cli"), "terminal");
   assert.equal(normalizeLyricsStyle("star-constellation"), "constellation");
   assert.equal(normalizeLyricsStyle("floating"), "aerial");
+  assert.equal(normalizeLyricsStyle("depth"), "warp");
+  assert.equal(normalizeLyricsStyle("tunnel"), "warp");
+  assert.equal(normalizeLyricsStyle("ribbon"), "wave");
+  assert.equal(normalizeLyricsStyle("ransom"), "collage");
+  assert.equal(normalizeLyricsStyle("editorial"), "collage");
   assert.equal(normalizeLyricsStyle("unknown", "aerial"), "aerial");
-  assert.equal(Object.keys(LYRICS_STYLES).length, 4);
+  assert.equal(Object.keys(LYRICS_STYLES).length, 7);
 
   assert.equal(formatTerminalTimestamp(-1), "--:--.--");
   assert.equal(formatTerminalTimestamp(0), "00:00.00");
@@ -638,6 +650,112 @@ test("lyrics-fx normalizes styles, formats terminal timestamps, and computes con
     lyricsStyles: Object.values(LYRICS_STYLES),
   });
   assert.ok(aerialCmds.some((c) => c.action === "lyrics-style" && c.payload === "aerial"));
+
+  const warpCmds = buildCommandItems({
+    query: "warp",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+  });
+  assert.ok(warpCmds.some((c) => c.action === "lyrics-style" && c.payload === "warp"));
+
+  const waveCmds = buildCommandItems({
+    query: "wave",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+  });
+  assert.ok(waveCmds.some((c) => c.action === "lyrics-style" && c.payload === "wave"));
+
+  const collageCmds = buildCommandItems({
+    query: "collage",
+    lyricsStyles: Object.values(LYRICS_STYLES),
+  });
+  assert.ok(collageCmds.some((c) => c.action === "lyrics-style" && c.payload === "collage"));
+});
+
+test("lyrics-fx builds Warp glyphs/dust, Wave curve geometry, and Collage cutout tokens", () => {
+  assert.equal(getWordContextualGlyph("down"), "arrow-down");
+  assert.equal(getWordContextualGlyph("Low!"), "arrow-down");
+  assert.equal(getWordContextualGlyph("song,"), "music");
+  assert.equal(getWordContextualGlyph("time"), "clock");
+  assert.equal(getWordContextualGlyph("needle"), null);
+
+  const flow = buildWordFlowSegments([
+    {
+      text: "Turn the lights down low",
+      start: 2.0,
+      end: 5.0,
+      words: [
+        { text: "Turn", start: 2.0, end: 2.6 },
+        { text: "the", start: 2.6, end: 3.1 },
+        { text: "lights", start: 3.1, end: 3.8 },
+        { text: "down", start: 3.8, end: 4.4 },
+        { text: "low", start: 4.4, end: 5.0 },
+      ],
+    },
+    {
+      text: "Let the needle find the song",
+      start: 5.2,
+      end: 8.5,
+      words: [
+        { text: "Let", start: 5.2, end: 5.7 },
+        { text: "the", start: 5.7, end: 6.1 },
+        { text: "needle", start: 6.1, end: 6.8 },
+        { text: "find", start: 6.8, end: 7.4 },
+        { text: "the", start: 7.4, end: 7.8 },
+        { text: "song", start: 7.8, end: 8.5 },
+      ],
+    },
+    {
+      text: "Every word arrives on time",
+      start: 12.0,
+      end: 15.0,
+      words: [
+        { text: "Every", start: 12.0, end: 12.6 },
+        { text: "word", start: 12.6, end: 13.2 },
+        { text: "arrives", start: 13.2, end: 13.9 },
+        { text: "on", start: 13.9, end: 14.3 },
+        { text: "time", start: 14.3, end: 15.0 },
+      ],
+    },
+  ]);
+
+  assert.equal(flow.segments.length, 2);
+  assert.equal(flow.segments[0].words.length, 11);
+  assert.equal(flow.segments[1].words.length, 5);
+  assert.equal(flow.words[3].glyph, "arrow-down");
+  assert.equal(flow.words[10].glyph, "music");
+  assert.equal(flow.words[15].glyph, "clock");
+
+  const dust = buildWarpDust(640, 480, 32, () => 0.5);
+  assert.equal(dust.length, 32);
+  assert.ok(dust[0].radiusNorm > 0 && dust[0].alpha > 0);
+
+  const centerY = computeWaveY(320, 640, 260, 0, 0, 1);
+  const sideY = computeWaveY(160, 640, 260, 0, 0, 1);
+  assert.ok(centerY < sideY);
+  const slopeLeft = computeWaveSlopeDeg(240, 640, 260, 0, 0, 1);
+  assert.ok(Number.isFinite(slopeLeft));
+
+  const chunks = buildCollageChunks([
+    {
+      text: "Let the needle find the song",
+      start: 1.0,
+      end: 4.0,
+      words: [
+        { text: "Let", start: 1.0, end: 1.4 },
+        { text: "the", start: 1.4, end: 1.8 },
+        { text: "needle", start: 1.8, end: 2.5 },
+        { text: "find", start: 2.5, end: 3.1 },
+        { text: "the", start: 3.1, end: 3.4 },
+        { text: "song", start: 3.4, end: 4.0 },
+      ],
+    },
+  ]);
+  assert.equal(chunks.length, 1);
+
+  const tokens = buildCollageLineTokens(chunks[0].words, 0, false);
+  assert.equal(tokens.length, 6);
+  assert.equal(tokens[1].variant, "connector-italic");
+  assert.equal(tokens[4].variant, "connector-italic");
+  assert.ok(["cutout-cream", "cutout-dark"].includes(tokens[5].variant));
 });
 
 function createMockElement(tagName = "div") {
@@ -647,6 +765,7 @@ function createMockElement(tagName = "div") {
     textContent: "",
     children: [],
     parentNode: null,
+    dataset: {},
     style: {
       props: {},
       setProperty(k, v) {
@@ -815,6 +934,76 @@ test("LyricsEngine switches between Terminal, Constellation, and Aerial styles c
     assert.ok(engine.lineNodes[1].style.props["--aerial-x"]);
     assert.ok(engine.lineNodes[1].style.props["--aerial-dur"]);
     assert.equal(engine.activeLineIdx, 1);
+
+    // Warp mode renders 3D Z-depth word tunnel with sequential exit transition & glyphs
+    const warpSample = {
+      synced: true,
+      word_native: true,
+      lines: [
+        {
+          text: "Turn lights down song",
+          start: 5.0,
+          end: 9.0,
+          words: [
+            { text: "Turn", start: 5.0, end: 6.0 },
+            { text: "lights", start: 6.0, end: 7.0 },
+            { text: "down", start: 7.0, end: 8.0 },
+            { text: "song", start: 8.0, end: 9.0 },
+          ],
+        },
+        {
+          text: "Every word on time",
+          start: 9.2,
+          end: 13.0,
+          words: [
+            { text: "Every", start: 9.2, end: 10.0 },
+            { text: "word", start: 10.0, end: 11.0 },
+            { text: "on", start: 11.0, end: 12.0 },
+            { text: "time", start: 12.0, end: 13.0 },
+          ],
+        },
+      ],
+    };
+    engine.load(warpSample);
+    engine.setDisplayStyle("warp", 5.3);
+    assert.equal(engine.displayStyle, "warp");
+    assert.equal(engine.isWarpStageActive(), true);
+    assert.equal(engine.activeWarpWordIdx, 0);
+    assert.equal(engine.warpNodeMap.get(0).el.getAttribute("data-depth"), "0");
+    assert.equal(engine.warpNodeMap.get(1).el.getAttribute("data-depth"), "1");
+    assert.equal(engine.warpNodeMap.get(2).el.getAttribute("data-depth"), "2");
+    assert.equal(engine.warpNodeMap.get(3).el.getAttribute("data-depth"), "3");
+    // Step forward one word: previous word enters depth -1 exit motion
+    engine.update(6.2);
+    assert.equal(engine.activeWarpWordIdx, 1);
+    assert.equal(engine.warpNodeMap.get(0).el.getAttribute("data-depth"), "-1");
+    assert.equal(engine.warpNodeMap.get(1).el.getAttribute("data-depth"), "0");
+
+    // Wave mode renders horizontal wave surfer words and applies live wave coordinates
+    engine.setDisplayStyle("wave", 7.2);
+    assert.equal(engine.displayStyle, "wave");
+    assert.equal(engine.isWaveStageActive(), true);
+    assert.equal(engine.activeWaveWordIdx, 2);
+    const activeWaveRec = engine.waveNodeMap.get(2);
+    assert.equal(activeWaveRec.el.classList.contains("is-active"), true);
+    assert.ok(activeWaveRec.el.style.transform.includes("translate3d("));
+
+    // Collage mode builds phrase cutouts word-by-word and falls back during selectionMode
+    engine.setDisplayStyle("collage", 10.4);
+    assert.equal(engine.displayStyle, "collage");
+    assert.equal(engine.isCollageStageActive(), true);
+    assert.equal(engine.activeCollageChunkIdx, 1);
+    assert.equal(engine.revealedCollageWordIdx, 1);
+    assert.equal(engine.activeCollageWordIdx, 1);
+    assert.equal(engine.collageWordNodes[1].classList.contains("is-active"), true);
+    assert.equal(engine.collageWordNodes[0].classList.contains("is-past"), true);
+    assert.equal(engine.collageWordNodes[2].classList.contains("is-revealed"), false);
+
+    engine.setSelectionMode(true);
+    assert.equal(engine.isCollageStageActive(), false);
+    assert.equal(engine.lineNodes.length, 2);
+    engine.setSelectionMode(false);
+    assert.equal(engine.isCollageStageActive(), true);
   } finally {
     globalThis.document = prevDoc;
   }

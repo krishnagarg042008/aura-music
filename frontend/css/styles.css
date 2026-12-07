@@ -3746,7 +3746,10 @@ body[data-vibe="melancholy"] .lyric-word.word-active { transform: translateY(1px
   position: absolute;
   bottom: calc(100% + 8px);
   right: 0;
-  width: 242px;
+  width: 248px;
+  max-height: min(68vh, 430px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 10px;
   border-radius: 18px;
   z-index: 30;
@@ -6450,7 +6453,10 @@ body[data-lyrics-style="aerial"] .lyric-line--aerial .lyric-word.word-active {
 /* Selection mode stability across all alternate styles */
 .lyrics-container.selection-mode .lyric-line--terminal,
 .lyrics-container.selection-mode .lyric-line--constellation,
-.lyrics-container.selection-mode .lyric-line--aerial {
+.lyrics-container.selection-mode .lyric-line--aerial,
+.lyrics-container.selection-mode .lyric-line--warp,
+.lyrics-container.selection-mode .lyric-line--wave,
+.lyrics-container.selection-mode .lyric-line--collage {
   padding-left: 12px;
   opacity: 0.78;
   filter: none;
@@ -6477,6 +6483,467 @@ body[data-lyrics-style="aerial"] .lyric-line--aerial .lyric-word.word-active {
   padding: 0;
 }
 
+/* -------- SHARED STAGE LAYOUT (WARP / WAVE / COLLAGE) -------- */
+.lyrics-viewport.lyrics-stage-viewport,
+.app-shell.cinema-mode .lyrics-viewport.lyrics-stage-viewport,
+.app-shell[data-mobile-view="lyrics"] .lyrics-viewport.lyrics-stage-viewport {
+  overflow: hidden !important;
+  padding: 0 !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+
+.lyrics-container.lyrics-stage-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
+  gap: 0;
+}
+
+.lyrics-container.lyrics-stage-container .lyric-interlude {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.stage-dual-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 50px;
+  transform: translateX(-50%);
+  max-width: min(86%, 560px);
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+  text-align: center;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 25;
+}
+
+body[data-skin="pastel"] .stage-dual-caption {
+  background: rgba(255, 252, 255, 0.78);
+  border-color: rgba(49, 32, 89, 0.14);
+  color: #231638;
+}
+
+/* -------- 4. WARP (3D Z-DEPTH TUNNEL) STYLE -------- */
+body[data-lyrics-style="warp"] .lyrics-col {
+  background: radial-gradient(circle at 50% 36%, rgba(16, 20, 32, 0.36), rgba(4, 5, 10, 0.72));
+}
+
+body[data-skin="pastel"][data-lyrics-style="warp"] .lyrics-col {
+  background: radial-gradient(circle at 50% 36%, rgba(255, 255, 255, 0.32), rgba(235, 224, 255, 0.28));
+}
+
+.warp-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  perspective: 900px;
+}
+
+.warp-word {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.3rem, 4.8vw, 4.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  white-space: nowrap;
+  max-width: 92%;
+  color: #ffffff;
+  will-change: transform, opacity, filter;
+  transition:
+    transform 0.34s cubic-bezier(0.18, 0.9, 0.28, 1),
+    opacity 0.26s ease,
+    filter 0.32s ease,
+    text-shadow 0.26s ease;
+}
+
+.warp-word-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22em;
+}
+
+.warp-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76em;
+  line-height: 1;
+  opacity: 0.95;
+}
+
+.warp-glyph svg {
+  width: 0.88em;
+  height: 0.88em;
+}
+
+.warp-word[data-depth="4"] {
+  transform: translate3d(-50%, -210px, 0) scale(0.08);
+  opacity: 0;
+  filter: blur(4px);
+  z-index: 0;
+  pointer-events: none;
+}
+
+.warp-word[data-depth="3"] {
+  transform: translate3d(-50%, -174px, 0) scale(0.18);
+  opacity: 0.14;
+  filter: blur(2.4px);
+  z-index: 1;
+}
+
+.warp-word[data-depth="2"] {
+  transform: translate3d(-50%, -132px, 0) scale(0.32);
+  opacity: 0.34;
+  filter: blur(1.3px);
+  z-index: 2;
+}
+
+.warp-word[data-depth="1"] {
+  transform: translate3d(-50%, -84px, 0) scale(0.54);
+  opacity: 0.64;
+  filter: blur(0.45px);
+  z-index: 3;
+}
+
+.warp-word[data-depth="0"] {
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  opacity: 1;
+  filter: blur(0px);
+  z-index: 5;
+  text-shadow:
+    0 0 28px rgba(255, 255, 255, 0.45),
+    0 0 56px rgba(255, 255, 255, 0.16);
+}
+
+.warp-word[data-depth="-1"] {
+  transition:
+    transform 0.29s cubic-bezier(0.55, 0.05, 0.85, 0.35),
+    opacity 0.23s ease-in,
+    filter 0.22s ease-in;
+  transform: translate3d(-50%, 195px, 0) scale(2.22) scaleY(1.25);
+  opacity: 0;
+  filter: blur(10px);
+  z-index: 6;
+  pointer-events: none;
+}
+
+body[data-beat-sync="true"][data-playing="true"] .warp-word[data-depth="0"] {
+  transform: translate3d(-50%, -50%, 0) scale(calc(1 + var(--beat, 0) * 0.06));
+}
+
+.app-shell.cinema-mode .warp-word {
+  font-size: clamp(2.85rem, 5.8vw, 5.15rem);
+}
+
+.app-shell.cinema-mode .warp-word[data-depth="1"] {
+  transform: translate3d(-50%, -98px, 0) scale(0.54);
+}
+
+.app-shell.cinema-mode .warp-word[data-depth="2"] {
+  transform: translate3d(-50%, -152px, 0) scale(0.32);
+}
+
+.app-shell.cinema-mode .warp-word[data-depth="3"] {
+  transform: translate3d(-50%, -198px, 0) scale(0.18);
+}
+
+body[data-skin="pastel"] .warp-word {
+  color: #231638;
+}
+
+body[data-skin="pastel"] .warp-word[data-depth="0"] {
+  text-shadow:
+    0 0 24px rgba(124, 58, 237, 0.28),
+    0 6px 18px rgba(49, 32, 89, 0.14);
+}
+
+/* -------- 5. WAVE (LUMINOUS AUDIO RIBBON) STYLE -------- */
+body[data-lyrics-style="wave"] .lyrics-col {
+  background: radial-gradient(ellipse at 50% 57%, rgba(18, 22, 34, 0.34), rgba(5, 7, 13, 0.68));
+}
+
+body[data-skin="pastel"][data-lyrics-style="wave"] .lyrics-col {
+  background: radial-gradient(ellipse at 50% 57%, rgba(255, 255, 255, 0.34), rgba(238, 226, 255, 0.24));
+}
+
+.wave-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.wave-word {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  margin: 0;
+  cursor: pointer;
+  font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: clamp(0.98rem, 1.48vw, 1.24rem);
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.78);
+  will-change: transform, opacity, filter;
+  transition: color 0.22s ease, text-shadow 0.22s ease;
+}
+
+.wave-word.is-past {
+  color: rgba(226, 232, 240, 0.64);
+}
+
+.wave-word.is-active {
+  color: #ffffff;
+  font-weight: 800;
+  text-shadow:
+    0 0 22px rgba(255, 255, 255, 0.48),
+    0 0 38px color-mix(in srgb, var(--accent-2) 38%, transparent);
+}
+
+.wave-word:hover {
+  color: #ffffff;
+}
+
+.app-shell.cinema-mode .wave-word {
+  font-size: clamp(1.14rem, 1.8vw, 1.5rem);
+}
+
+body[data-skin="pastel"] .wave-word {
+  color: rgba(49, 32, 89, 0.68);
+}
+
+body[data-skin="pastel"] .wave-word.is-past {
+  color: rgba(49, 32, 89, 0.52);
+}
+
+body[data-skin="pastel"] .wave-word.is-active,
+body[data-skin="pastel"] .wave-word:hover {
+  color: #231638;
+}
+
+body[data-skin="pastel"] .wave-word.is-active {
+  text-shadow: 0 0 18px rgba(124, 58, 237, 0.28);
+}
+
+/* -------- 6. COLLAGE (KINETIC EDITORIAL CUTOUTS) STYLE -------- */
+body[data-lyrics-style="collage"] .lyrics-col {
+  background: radial-gradient(circle at 50% 48%, rgba(16, 17, 22, 0.58), rgba(4, 4, 8, 0.84));
+}
+
+body[data-skin="pastel"][data-lyrics-style="collage"] .lyrics-col {
+  background: radial-gradient(circle at 50% 48%, rgba(255, 250, 255, 0.56), rgba(242, 234, 254, 0.42));
+}
+
+.collage-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 22px;
+  overflow: hidden;
+}
+
+.collage-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  align-content: center;
+  gap: 0.38em 0.48em;
+  max-width: min(580px, 92%);
+  text-align: center;
+}
+
+.app-shell.cinema-mode .collage-card {
+  max-width: min(800px, 90%);
+  gap: 0.42em 0.54em;
+}
+
+.collage-word {
+  display: inline-block;
+  border: none;
+  cursor: pointer;
+  position: relative;
+  line-height: 1.02;
+  font-size: clamp(1.8rem, 3.55vw, 3.05rem);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(calc(var(--collage-y, 0px) + 12px)) rotate(var(--collage-tilt, 0deg)) scale(0.74);
+  transition:
+    opacity 0.16s ease,
+    transform 0.24s cubic-bezier(0.22, 1.28, 0.36, 1),
+    filter 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.collage-word.is-revealed {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(var(--collage-y, 0px)) rotate(var(--collage-tilt, 0deg)) scale(1);
+}
+
+.collage-word.is-active {
+  z-index: 3;
+  transform: translateY(calc(var(--collage-y, 0px) - 2px)) rotate(var(--collage-tilt, 0deg)) scale(1.06);
+}
+
+body[data-beat-sync="true"][data-playing="true"] .collage-word.is-active {
+  transform: translateY(calc(var(--collage-y, 0px) - 2px)) rotate(var(--collage-tilt, 0deg)) scale(calc(1.06 + var(--beat, 0) * 0.055));
+}
+
+.collage-word--hero-plain {
+  background: transparent;
+  padding: 0.02em 0.06em;
+  color: #ffffff;
+  font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.collage-word--connector-italic {
+  background: transparent;
+  padding: 0 0.14em;
+  color: rgba(255, 255, 255, 0.94);
+  font-family: "Instrument Serif", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(1.28rem, 2.25vw, 1.98rem);
+  letter-spacing: 0.01em;
+}
+
+.collage-word--cutout-dark {
+  background: #28292f;
+  color: #f8fafc;
+  font-family: "Inter", "Space Grotesk", sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  padding: 0.1em 0.36em 0.13em;
+  margin: 0.03em 0.08em;
+  border-radius: 3px;
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.collage-word--cutout-cream {
+  background: #efebe0;
+  color: #121318;
+  font-family: "Bebas Neue", "Space Grotesk", "Inter", sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  font-size: clamp(2.05rem, 3.95vw, 3.45rem);
+  padding: 0.07em 0.3em 0.04em;
+  margin: 0.03em 0.08em;
+  border-radius: 3px;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.collage-word--cutout-ash {
+  background: #c5c7ce;
+  color: #14161d;
+  font-family: "Inter", "Space Grotesk", sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  padding: 0.09em 0.34em 0.12em;
+  margin: 0.03em 0.08em;
+  border-radius: 3px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+}
+
+.collage-word.is-active.collage-word--hero-plain {
+  text-shadow:
+    0 0 24px rgba(255, 255, 255, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.collage-word.is-active.collage-word--cutout-dark,
+.collage-word.is-active.collage-word--cutout-cream,
+.collage-word.is-active.collage-word--cutout-ash {
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.app-shell.cinema-mode .collage-word {
+  font-size: clamp(2.35rem, 4.7vw, 4.1rem);
+}
+
+.app-shell.cinema-mode .collage-word--connector-italic {
+  font-size: clamp(1.6rem, 2.95vw, 2.55rem);
+}
+
+.app-shell.cinema-mode .collage-word--cutout-cream {
+  font-size: clamp(2.65rem, 5.2vw, 4.55rem);
+}
+
+.collage-dual-caption {
+  position: static;
+  transform: none;
+  margin-top: 22px;
+}
+
+body[data-skin="pastel"] .collage-word--hero-plain {
+  color: #1e1633;
+  text-shadow: none;
+}
+
+body[data-skin="pastel"] .collage-word--connector-italic {
+  color: rgba(30, 22, 51, 0.85);
+}
+
+body[data-skin="pastel"] .collage-word--cutout-dark {
+  background: #24193c;
+  color: #faf7ff;
+}
+
+body[data-skin="pastel"] .collage-word--cutout-cream {
+  background: #fff7ea;
+  color: #1a122b;
+  box-shadow:
+    0 8px 20px rgba(49, 32, 89, 0.16),
+    0 0 0 1px rgba(49, 32, 89, 0.12);
+}
+
+body[data-skin="pastel"] .collage-word--cutout-ash {
+  background: #dfd6f2;
+  color: #1e1633;
+  box-shadow: 0 6px 16px rgba(49, 32, 89, 0.12);
+}
+
 @media (max-width: 640px) {
   .lyric-line--constellation {
     padding-left: calc(var(--constellation-x, 0px) * 0.42);
@@ -6497,11 +6964,39 @@ body[data-lyrics-style="aerial"] .lyric-line--aerial .lyric-word.word-active {
     column-gap: 8px;
     padding: 5px 8px;
   }
+  .warp-word {
+    font-size: clamp(1.85rem, 8.2vw, 2.7rem);
+  }
+  .warp-word[data-depth="1"] {
+    transform: translate3d(-50%, -70px, 0) scale(0.54);
+  }
+  .warp-word[data-depth="2"] {
+    transform: translate3d(-50%, -112px, 0) scale(0.32);
+  }
+  .warp-word[data-depth="3"] {
+    transform: translate3d(-50%, -148px, 0) scale(0.18);
+  }
+  .wave-word {
+    font-size: 0.92rem;
+  }
+  .collage-word {
+    font-size: clamp(1.5rem, 6.8vw, 2.2rem);
+  }
+  .collage-word--connector-italic {
+    font-size: clamp(1.1rem, 4.6vw, 1.5rem);
+  }
+  .collage-word--cutout-cream {
+    font-size: clamp(1.75rem, 7.6vw, 2.5rem);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .lyric-aerial-inner,
   .lyric-term-cursor {
     animation: none !important;
+  }
+  .warp-word,
+  .collage-word {
+    transition-duration: 0.01ms !important;
   }
 }

@@ -6,9 +6,14 @@
 
 import { detectIndicScript, hasIndicScript, transliterateLine, transliterateWords } from "./transliterate.js";
 import {
+  buildCollageChunks,
+  buildCollageLineTokens,
   buildConstellationGroups,
+  buildWordFlowSegments,
   computeAerialMotion,
   computeConstellationOffset,
+  computeWaveSlopeDeg,
+  computeWaveY,
   computeWordStarOffsetY,
   formatTerminalTimestamp,
   normalizeLyricsStyle,
@@ -33,6 +38,7 @@ export class LyricsEngine {
     this.activeLineIdx = -1;
     this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
+    this._lastTime = 0;
     this.interludeEl = null;
     this.termCursorEl = null;
     this._lastCursorKey = "";
@@ -45,11 +51,46 @@ export class LyricsEngine {
     this.constellationWordNodes = [];
     this.constellationEpoch = 0;
     this._lastConstellationPoints = [];
+
+    // Warp (3D Z-depth tunnel) state
+    this.warpSegments = [];
+    this.warpWords = [];
+    this.warpStageEl = null;
+    this.warpDualEl = null;
+    this.warpNodeMap = new Map();
+    this.activeWarpSegmentIdx = -1;
+    this.activeWarpWordIdx = -1;
+    this.warpEpoch = 0;
+    this._warpExitTimers = [];
+
+    // Wave (luminous audio ribbon) state
+    this.waveSegments = [];
+    this.waveWords = [];
+    this.waveStageEl = null;
+    this.waveDualEl = null;
+    this.waveNodeMap = new Map();
+    this.activeWaveSegmentIdx = -1;
+    this.activeWaveWordIdx = -1;
+    this._waveScrollX = null;
+    this._waveTargetScrollX = 0;
+    this._waveSegOffsets = [];
+    this._waveSegLayoutIdx = -1;
+
+    // Collage (kinetic editorial cutout) state
+    this.collageChunks = [];
+    this.collageStageEl = null;
+    this.collageCardEl = null;
+    this.collageDualEl = null;
+    this.collageWordNodes = [];
+    this.activeCollageChunkIdx = -1;
+    this.revealedCollageWordIdx = -1;
+    this.activeCollageWordIdx = -1;
+
     this.offset = 0.0;
     this.userScrolling = false;
     this.scrollTimer = null;
 
-    // Display style ("kinetic" | "terminal" | "constellation" | "aerial")
+    // Display style ("kinetic" | "terminal" | "constellation" | "aerial" | "warp" | "wave" | "collage")
     this.displayStyle = "kinetic";
     this.container?.setAttribute("data-lyrics-style", this.displayStyle);
 
@@ -94,7 +135,12 @@ export class LyricsEngine {
       this._detachTerminalCursor();
     }
     this.container.classList.toggle("selection-mode", this.selectionMode);
-    if (prev !== next && this.displayStyle === "constellation" && this.synced && this.lines.length) {
+    if (
+      prev !== next &&
+      ["constellation", "warp", "wave", "collage"].includes(this.displayStyle) &&
+      this.synced &&
+      this.lines.length
+    ) {
       this._renderLines();
       if (!next) {
         this.activeLineIdx = -1;
@@ -113,6 +159,33 @@ export class LyricsEngine {
     );
   }
 
+  isWarpStageActive() {
+    return (
+      this.displayStyle === "warp" &&
+      this.synced &&
+      !this.selectionMode &&
+      this.warpWords.length > 0
+    );
+  }
+
+  isWaveStageActive() {
+    return (
+      this.displayStyle === "wave" &&
+      this.synced &&
+      !this.selectionMode &&
+      this.waveWords.length > 0
+    );
+  }
+
+  isCollageStageActive() {
+    return (
+      this.displayStyle === "collage" &&
+      this.synced &&
+      !this.selectionMode &&
+      this.collageChunks.length > 0
+    );
+  }
+
   setDisplayStyle(style, currentTime = 0) {
     const nextStyle = normalizeLyricsStyle(style);
     if (this.displayStyle === nextStyle) return this.displayStyle;
@@ -121,6 +194,7 @@ export class LyricsEngine {
     if (!this.lines.length) return this.displayStyle;
 
     const prevScrollRatio = this.viewport.scrollTop;
+    this._lastTime = currentTime;
     this._renderLines();
 
     this.activeLineIdx = -1;
@@ -182,6 +256,7 @@ export class LyricsEngine {
     if (!this.lines.length) return this.scriptInfo;
 
     const prevScrollRatio = this.viewport.scrollTop;
+    this._lastTime = currentTime;
     this._renderLines();
 
     // Restore current playback highlight immediately if synced
@@ -203,6 +278,54 @@ export class LyricsEngine {
     return this.scriptInfo;
   }
 
+  _resetStageState() {
+    for (const timerId of this._warpExitTimers) {
+      clearTimeout(timerId);
+    }
+    this._warpExitTimers = [];
+    this.constellationGroups = [];
+    this.activeConstellationGroupIdx = -1;
+    this.activeConstellationWordIdx = -1;
+    this.revealedConstellationWordIdx = -1;
+    this.constellationSkyEl = null;
+    this.constellationWordNodes = [];
+    this.constellationEpoch += 1;
+    this._lastConstellationPoints = [];
+
+    this.warpSegments = [];
+    this.warpWords = [];
+    this.warpStageEl = null;
+    this.warpDualEl = null;
+    this.warpNodeMap.clear();
+    this.activeWarpSegmentIdx = -1;
+    this.activeWarpWordIdx = -1;
+    this.warpEpoch += 1;
+
+    this.waveSegments = [];
+    this.waveWords = [];
+    this.waveStageEl = null;
+    this.waveDualEl = null;
+    this.waveNodeMap.clear();
+    this.activeWaveSegmentIdx = -1;
+    this.activeWaveWordIdx = -1;
+    this._waveScrollX = null;
+    this._waveTargetScrollX = 0;
+    this._waveSegOffsets = [];
+    this._waveSegLayoutIdx = -1;
+
+    this.collageChunks = [];
+    this.collageStageEl = null;
+    this.collageCardEl = null;
+    this.collageDualEl = null;
+    this.collageWordNodes = [];
+    this.activeCollageChunkIdx = -1;
+    this.revealedCollageWordIdx = -1;
+    this.activeCollageWordIdx = -1;
+
+    this.viewport?.classList.remove("constellation-sky-viewport", "lyrics-stage-viewport");
+    this.container?.classList.remove("constellation-sky-container", "lyrics-stage-container");
+  }
+
   clear(message = "") {
     this.lines = [];
     this.lineNodes = [];
@@ -216,24 +339,17 @@ export class LyricsEngine {
     this.activeLineIdx = -1;
     this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
+    this._lastTime = 0;
     this.interludeEl = null;
     this.termCursorEl = null;
     this._lastCursorKey = "";
     this._lastTime = 0;
-    this.constellationGroups = [];
-    this.activeConstellationGroupIdx = -1;
-    this.activeConstellationWordIdx = -1;
-    this.revealedConstellationWordIdx = -1;
-    this.constellationSkyEl = null;
-    this.constellationWordNodes = [];
-    this.constellationEpoch += 1;
-    this._lastConstellationPoints = [];
+    this._resetStageState();
     this.userScrolling = false;
     this.scriptInfo = { hasDevanagari: false, hasGurmukhi: false, hasIndic: false, label: "" };
     this.selectedLineIndices.clear();
     this.onSelectionChange?.([]);
-    this.viewport?.classList.remove("constellation-sky-viewport");
-    this.container?.classList.remove("constellation-sky-container", "lyrics-unsynced");
+    this.container?.classList.remove("lyrics-unsynced");
     this.container.setAttribute("data-lyrics-style", this.displayStyle);
     this.container.innerHTML = "";
     if (message) {
@@ -274,6 +390,7 @@ export class LyricsEngine {
     this.activeLineIdx = -1;
     this.activeWordIdx = -1;
     this.activeInterludeAnchor = null;
+    this._lastTime = 0;
     this.userScrolling = false;
     this.selectedLineIndices.clear();
     this.onSelectionChange?.([]);
@@ -450,6 +567,569 @@ export class LyricsEngine {
     });
   }
 
+  _createWarpGlyphNode(glyph) {
+    if (!glyph) return null;
+    const span = document.createElement("span");
+    span.className = `warp-glyph warp-glyph--${glyph}`;
+    span.setAttribute("aria-hidden", "true");
+    if (glyph === "arrow-down") span.textContent = "↓";
+    else if (glyph === "arrow-up") span.textContent = "↑";
+    else if (glyph === "arrow-right") span.textContent = "→";
+    else if (glyph === "music") span.textContent = "♪";
+    else if (glyph === "star") span.textContent = "✦";
+    else if (glyph === "clock") {
+      span.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 7v5.3l3.3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    } else if (glyph === "heart") {
+      span.innerHTML = `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+    } else if (glyph === "moon") {
+      span.innerHTML = `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.5 3a9 9 0 1 0 6.5 15.2A8 8 0 0 1 14.5 3z"/></svg>`;
+    }
+    return span;
+  }
+
+  _findFlowPosition(segments, t) {
+    if (!segments?.length) return { mode: "empty" };
+    const firstSeg = segments[0];
+    if (firstSeg.start > 1.8 && t >= 0 && t < firstSeg.start - 0.28) {
+      return { mode: "intro", key: "intro" };
+    }
+    if (t < firstSeg.start - 0.14) {
+      return { mode: "word", segIdx: 0, segWordIdx: 0 };
+    }
+
+    let segIdx = 0;
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (t >= segments[i].start - 0.14) {
+        segIdx = i;
+        break;
+      }
+    }
+
+    const curSeg = segments[segIdx];
+    const nextSeg = segIdx + 1 < segments.length ? segments[segIdx + 1] : null;
+    const gapLongEnough = !nextSeg || nextSeg.start - curSeg.end >= 2.1;
+    if (gapLongEnough && t > curSeg.end + 0.45 && (!nextSeg || t < nextSeg.start - 0.2)) {
+      return { mode: "interlude", key: `after-${segIdx}` };
+    }
+
+    const words = curSeg.words || [];
+    let segWordIdx = 0;
+    for (let i = 0; i < words.length; i++) {
+      if (t >= words[i].start - 0.06) {
+        segWordIdx = i;
+      } else {
+        break;
+      }
+    }
+    return { mode: "word", segIdx, segWordIdx };
+  }
+
+  _mountStage(stageClass, interludeText = "") {
+    this.viewport?.classList.add("lyrics-stage-viewport");
+    this.container?.classList.add("lyrics-stage-container");
+
+    const stage = document.createElement("div");
+    stage.className = stageClass;
+    this.container.appendChild(stage);
+
+    const dots = document.createElement("div");
+    dots.className = "lyric-interlude";
+    dots.setAttribute("aria-hidden", "true");
+    dots.innerHTML = "<span></span><span></span><span></span>";
+    if (interludeText) dots.dataset.label = interludeText;
+    this.interludeEl = dots;
+    return stage;
+  }
+
+  _buildWarpWordNode(w, depth) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "warp-word";
+    btn.setAttribute("data-depth", String(depth));
+    btn.setAttribute("data-flat-idx", String(w.flatIdx));
+
+    const inner = document.createElement("span");
+    inner.className = "warp-word-inner";
+
+    const label = document.createElement("span");
+    label.className = "warp-word-label";
+    const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
+    label.textContent = useRomanPrimary ? (w.romanText || w.text) : w.text;
+    inner.appendChild(label);
+
+    const glyphEl = this._createWarpGlyphNode(w.glyph);
+    if (glyphEl) inner.appendChild(glyphEl);
+
+    btn.appendChild(inner);
+    btn.addEventListener("click", () => {
+      if (w.start >= 0) {
+        this.userScrolling = false;
+        this.onSeek(Math.max(0, w.start - this.offset));
+      }
+    });
+    return btn;
+  }
+
+  _clearWarpNodes() {
+    for (const timerId of this._warpExitTimers) {
+      clearTimeout(timerId);
+    }
+    this._warpExitTimers = [];
+    this.warpNodeMap.clear();
+    if (this.warpStageEl) this.warpStageEl.innerHTML = "";
+  }
+
+  _updateWarpDualCaption(lineIdx) {
+    if (!this.warpDualEl) return;
+    const useDual = this.scriptInfo.hasIndic && this.scriptMode === "dual";
+    const line = lineIdx >= 0 ? this.lines[lineIdx] : null;
+    const roman = useDual && line?.hasIndic && line.romanText && line.romanText !== line.text
+      ? line.romanText
+      : "";
+    this.warpDualEl.textContent = roman;
+    this.warpDualEl.classList.toggle("hidden", !roman);
+  }
+
+  _updateWarpStage(t, nextLineIdx) {
+    if (!this.warpStageEl || !this.warpSegments.length) return;
+    this.activeLineIdx = nextLineIdx;
+
+    const pos = this._findFlowPosition(this.warpSegments, t);
+    if (pos.mode === "intro" || pos.mode === "interlude") {
+      this._clearWarpNodes();
+      this.activeWarpWordIdx = -1;
+      this.activeWarpSegmentIdx = -1;
+      this.activeLineIdx = -1;
+      this.activeWordIdx = -1;
+      this._updateWarpDualCaption(-1);
+      this._showInterlude(`warp-${pos.key}`, null, "inside");
+      return;
+    }
+    if (pos.mode !== "word") return;
+
+    this._hideInterlude();
+    const seg = this.warpSegments[pos.segIdx];
+    const segWords = seg.words || [];
+    const activeW = segWords[pos.segWordIdx];
+    if (!activeW) return;
+
+    this.activeLineIdx = activeW.lineIdx;
+    this.activeWordIdx = activeW.wordIdx;
+    this._updateWarpDualCaption(activeW.lineIdx);
+
+    const flatIdx = activeW.flatIdx;
+    const prevFlatIdx = this.activeWarpWordIdx;
+    const prevSegIdx = this.activeWarpSegmentIdx;
+
+    if (flatIdx === prevFlatIdx && pos.segIdx === prevSegIdx) {
+      return;
+    }
+
+    const isSequentialStep =
+      prevFlatIdx >= 0 &&
+      pos.segIdx === prevSegIdx &&
+      flatIdx > prevFlatIdx &&
+      flatIdx - prevFlatIdx <= 2;
+
+    this.activeWarpWordIdx = flatIdx;
+    this.activeWarpSegmentIdx = pos.segIdx;
+    this.warpEpoch += 1;
+
+    const maxAhead = 3;
+    const desiredStart = pos.segWordIdx;
+    const desiredEnd = Math.min(segWords.length - 1, pos.segWordIdx + maxAhead);
+
+    if (!isSequentialStep) {
+      this._clearWarpNodes();
+      for (let i = desiredStart; i <= desiredEnd; i++) {
+        const item = segWords[i];
+        const depth = i - pos.segWordIdx;
+        const node = this._buildWarpWordNode(item, depth);
+        node.classList.toggle("is-active", depth === 0);
+        this.warpStageEl.appendChild(node);
+        this.warpNodeMap.set(item.flatIdx, { el: node, exiting: false });
+      }
+      return;
+    }
+
+    const activeSet = new Set();
+    for (let i = desiredStart; i <= desiredEnd; i++) {
+      activeSet.add(segWords[i].flatIdx);
+    }
+
+    // Mark words behind the new active word as exiting (-1) so they rush past the camera
+    for (const [keyIdx, rec] of this.warpNodeMap.entries()) {
+      if (keyIdx < flatIdx && !rec.exiting) {
+        rec.exiting = true;
+        rec.el.classList.remove("is-active");
+        rec.el.classList.add("is-exiting");
+        rec.el.setAttribute("data-depth", "-1");
+        const timerId = setTimeout(() => {
+          rec.el.remove();
+          if (this.warpNodeMap.get(keyIdx) === rec) {
+            this.warpNodeMap.delete(keyIdx);
+          }
+        }, 360);
+        this._warpExitTimers.push(timerId);
+      } else if (keyIdx >= flatIdx && !activeSet.has(keyIdx)) {
+        rec.el.remove();
+        this.warpNodeMap.delete(keyIdx);
+      }
+    }
+
+    // Advance existing approaching nodes and spawn any new far-horizon node
+    for (let i = desiredStart; i <= desiredEnd; i++) {
+      const item = segWords[i];
+      const depth = i - pos.segWordIdx;
+      const existing = this.warpNodeMap.get(item.flatIdx);
+      if (existing) {
+        existing.exiting = false;
+        existing.el.classList.remove("is-exiting");
+        existing.el.classList.toggle("is-active", depth === 0);
+        existing.el.setAttribute("data-depth", String(depth));
+      } else {
+        const spawnDepth = depth >= 3 ? 4 : depth + 1;
+        const node = this._buildWarpWordNode(item, spawnDepth);
+        node.classList.toggle("is-active", depth === 0);
+        this.warpStageEl.appendChild(node);
+        this.warpNodeMap.set(item.flatIdx, { el: node, exiting: false });
+        // Trigger smooth entry transition from horizon depth
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => {
+            if (this.warpNodeMap.get(item.flatIdx)?.el === node) {
+              node.setAttribute("data-depth", String(depth));
+            }
+          });
+        } else {
+          node.setAttribute("data-depth", String(depth));
+        }
+      }
+    }
+  }
+
+  _clearWaveNodes() {
+    this.waveNodeMap.clear();
+    if (this.waveStageEl) this.waveStageEl.innerHTML = "";
+    this._waveSegOffsets = [];
+    this._waveSegLayoutIdx = -1;
+    this._waveScrollX = null;
+  }
+
+  _ensureWaveSegmentMetrics(segIdx) {
+    const seg = this.waveSegments[segIdx];
+    if (!seg || !seg.words?.length) return [];
+    if (this._waveSegLayoutIdx === segIdx && this._waveSegOffsets.length === seg.words.length) {
+      // Update any newly measured widths cleanly while preserving spacing
+      let cursor = 0;
+      const gap = 28;
+      for (let i = 0; i < seg.words.length; i++) {
+        const rec = this.waveNodeMap.get(seg.words[i].flatIdx);
+        const measured = rec?.el?.offsetWidth;
+        const w = measured && measured > 4 ? measured : this._waveSegOffsets[i].width;
+        const centerX = cursor + w * 0.5;
+        this._waveSegOffsets[i] = { width: w, centerX };
+        if (rec) rec.centerX = centerX;
+        cursor += w + gap;
+      }
+      return this._waveSegOffsets;
+    }
+
+    const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
+    const gap = 28;
+    let cursor = 0;
+    const offsets = [];
+    for (let i = 0; i < seg.words.length; i++) {
+      const wObj = seg.words[i];
+      const text = useRomanPrimary ? (wObj.romanText || wObj.text) : wObj.text;
+      const rec = this.waveNodeMap.get(wObj.flatIdx);
+      const measured = rec?.el?.offsetWidth;
+      const estW = measured && measured > 4 ? measured : Math.max(24, text.length * 10.5 + 14);
+      const centerX = cursor + estW * 0.5;
+      offsets.push({ width: estW, centerX });
+      if (rec) rec.centerX = centerX;
+      cursor += estW + gap;
+    }
+    this._waveSegOffsets = offsets;
+    this._waveSegLayoutIdx = segIdx;
+    return offsets;
+  }
+
+  _updateWaveDualCaption(lineIdx) {
+    if (!this.waveDualEl) return;
+    const useDual = this.scriptInfo.hasIndic && this.scriptMode === "dual";
+    const line = lineIdx >= 0 ? this.lines[lineIdx] : null;
+    const roman = useDual && line?.hasIndic && line.romanText && line.romanText !== line.text
+      ? line.romanText
+      : "";
+    this.waveDualEl.textContent = roman;
+    this.waveDualEl.classList.toggle("hidden", !roman);
+  }
+
+  _updateWaveStage(t, nextLineIdx) {
+    if (!this.waveStageEl || !this.waveSegments.length) return;
+    this.activeLineIdx = nextLineIdx;
+
+    const pos = this._findFlowPosition(this.waveSegments, t);
+    if (pos.mode === "intro" || pos.mode === "interlude") {
+      this._clearWaveNodes();
+      this.activeWaveSegmentIdx = -1;
+      this.activeWaveWordIdx = -1;
+      this.activeLineIdx = -1;
+      this.activeWordIdx = -1;
+      this._updateWaveDualCaption(-1);
+      this._showInterlude(`wave-${pos.key}`, null, "inside");
+      return;
+    }
+    if (pos.mode !== "word") return;
+
+    this._hideInterlude();
+    const seg = this.waveSegments[pos.segIdx];
+    const segWords = seg.words || [];
+    const activeW = segWords[pos.segWordIdx];
+    if (!activeW) return;
+
+    const prevSegIdx = this.activeWaveSegmentIdx;
+    const prevFlatIdx = this.activeWaveWordIdx;
+    const segChanged = prevSegIdx !== pos.segIdx;
+    const bigJump = Math.abs(activeW.flatIdx - prevFlatIdx) > 4;
+
+    this.activeWaveSegmentIdx = pos.segIdx;
+    this.activeWaveWordIdx = activeW.flatIdx;
+    this.activeLineIdx = activeW.lineIdx;
+    this.activeWordIdx = activeW.wordIdx;
+    this._updateWaveDualCaption(activeW.lineIdx);
+
+    if (segChanged) {
+      this._clearWaveNodes();
+    }
+
+    const winStart = Math.max(0, pos.segWordIdx - 8);
+    const winEnd = Math.min(segWords.length - 1, pos.segWordIdx + 10);
+    const wanted = new Set();
+    for (let i = winStart; i <= winEnd; i++) {
+      wanted.add(segWords[i].flatIdx);
+    }
+
+    for (const [flatKey, rec] of this.waveNodeMap.entries()) {
+      if (!wanted.has(flatKey)) {
+        rec.el.remove();
+        this.waveNodeMap.delete(flatKey);
+      }
+    }
+
+    const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
+    for (let i = winStart; i <= winEnd; i++) {
+      const item = segWords[i];
+      let rec = this.waveNodeMap.get(item.flatIdx);
+      if (!rec) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "wave-word";
+        btn.textContent = useRomanPrimary ? (item.romanText || item.text) : item.text;
+        btn.addEventListener("click", () => {
+          if (item.start >= 0) {
+            this.userScrolling = false;
+            this.onSeek(Math.max(0, item.start - this.offset));
+          }
+        });
+        this.waveStageEl.appendChild(btn);
+        rec = { el: btn, item, centerX: 0 };
+        this.waveNodeMap.set(item.flatIdx, rec);
+      }
+      rec.el.classList.toggle("is-active", i === pos.segWordIdx);
+      rec.el.classList.toggle("is-past", i < pos.segWordIdx);
+      rec.el.classList.toggle("is-upcoming", i > pos.segWordIdx);
+    }
+
+    const offsets = this._ensureWaveSegmentMetrics(pos.segIdx);
+    const curCenter = offsets[pos.segWordIdx]?.centerX ?? 0;
+    const nextCenter = pos.segWordIdx + 1 < offsets.length ? offsets[pos.segWordIdx + 1].centerX : curCenter;
+    const dur = Math.max(0.08, activeW.end - activeW.start);
+    const p = Math.min(1, Math.max(0, (t - activeW.start) / dur));
+    const glide = p > 0.72 && pos.segWordIdx + 1 < offsets.length
+      ? Math.pow((p - 0.72) / 0.28, 2) * 0.36
+      : 0;
+    this._waveTargetScrollX = curCenter + glide * (nextCenter - curCenter);
+
+    if (this._waveScrollX === null || segChanged || bigJump) {
+      this._waveScrollX = this._waveTargetScrollX;
+      const vpW = Math.max(240, Number(this.viewport?.clientWidth) || 640);
+      const vpH = Math.max(200, Number(this.viewport?.clientHeight) || 480);
+      this.applyWaveFrame(vpW, vpH, 1, 0, 0, 1);
+    }
+  }
+
+  applyWaveFrame(width, height, dt = 0.016, elapsed = 0, beat = 0, ampScale = 1) {
+    if (!this.isWaveStageActive() || !this.waveNodeMap.size) return;
+    const w = Math.max(240, Number(width) || 640);
+    const h = Math.max(200, Number(height) || 480);
+    const waveCenterY = h * 0.57;
+
+    if (this._waveScrollX === null) {
+      this._waveScrollX = this._waveTargetScrollX;
+    } else {
+      const follow = 1 - Math.exp(-Math.max(0.001, dt) * 11.5);
+      this._waveScrollX += (this._waveTargetScrollX - this._waveScrollX) * follow;
+    }
+
+    const spotRadius = Math.max(92, Math.min(148, w * 0.21));
+    const edgePad = Math.max(48, w * 0.14);
+
+    for (const rec of this.waveNodeMap.values()) {
+      const rawDx = rec.centerX - this._waveScrollX;
+      const normDist = Math.min(1, Math.abs(rawDx) / spotRadius);
+      const focus = 1 - normDist * normDist * (3 - 2 * normDist);
+      const push = rawDx === 0 ? 0 : Math.sign(rawDx) * (1 - focus) * focus * 32;
+      const screenX = w * 0.5 + rawDx + push;
+
+      const edgeNorm = Math.min(
+        1,
+        Math.max(0, Math.min(screenX / edgePad, (w - screenX) / edgePad))
+      );
+      const curveY = computeWaveY(screenX, w, waveCenterY, elapsed, beat, ampScale);
+      const lift = 15 + focus * (24 + beat * 4);
+      const screenY = curveY - lift;
+      const slope = computeWaveSlopeDeg(screenX, w, waveCenterY, elapsed, beat, ampScale);
+      const tiltDeg = Math.max(-14, Math.min(14, slope * 0.72)) * (1 - focus * 0.96);
+      const scale = 0.92 + focus * (0.84 + beat * 0.08);
+      const opacity = edgeNorm * (0.4 + focus * 0.6);
+      const blurPx = (1 - focus) * 0.6;
+
+      const el = rec.el;
+      el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${tiltDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      el.style.opacity = opacity.toFixed(3);
+      el.style.filter = blurPx > 0.08 ? `blur(${blurPx.toFixed(2)}px)` : "none";
+      el.style.zIndex = String(Math.round(10 + focus * 20));
+      el.style.pointerEvents = opacity > 0.08 ? "auto" : "none";
+    }
+  }
+
+  _renderCollageChunk(chunkIdx) {
+    if (!this.collageCardEl) return;
+    this.collageCardEl.innerHTML = "";
+    this.collageWordNodes = [];
+    this.activeCollageChunkIdx = chunkIdx;
+    this.revealedCollageWordIdx = -1;
+    this.activeCollageWordIdx = -1;
+
+    const chunk = chunkIdx >= 0 ? this.collageChunks[chunkIdx] : null;
+    if (!chunk || !chunk.words?.length) {
+      if (this.collageDualEl) {
+        this.collageDualEl.textContent = "";
+        this.collageDualEl.classList.add("hidden");
+      }
+      return;
+    }
+
+    const useRomanPrimary = this.scriptInfo.hasIndic && this.scriptMode === "roman";
+    const tokens = buildCollageLineTokens(chunk.words, chunkIdx, useRomanPrimary);
+    const frag = document.createDocumentFragment();
+
+    tokens.forEach((tok) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `collage-word collage-word--${tok.variant}`;
+      btn.textContent = tok.displayText;
+      btn.style.setProperty("--collage-tilt", `${tok.tiltDeg}deg`);
+      btn.style.setProperty("--collage-y", `${tok.offsetY}px`);
+      btn.addEventListener("click", () => {
+        if (tok.start >= 0) {
+          this.userScrolling = false;
+          this.onSeek(Math.max(0, tok.start - this.offset));
+        }
+      });
+      frag.appendChild(btn);
+      this.collageWordNodes.push(btn);
+    });
+
+    this.collageCardEl.appendChild(frag);
+    if (this.collageDualEl) {
+      const useDual = this.scriptInfo.hasIndic && this.scriptMode === "dual" && Boolean(chunk.romanLineText);
+      this.collageDualEl.textContent = useDual ? chunk.romanLineText : "";
+      this.collageDualEl.classList.toggle("hidden", !useDual);
+    }
+  }
+
+  _updateCollageStage(t, nextLineIdx) {
+    if (!this.collageStageEl || !this.collageChunks.length) return;
+    this.activeLineIdx = nextLineIdx;
+
+    const firstChunk = this.collageChunks[0];
+    if (nextLineIdx === -1) {
+      const hasIntro = firstChunk && firstChunk.start > 1.8 && t >= 0 && t < firstChunk.start - 0.28;
+      if (hasIntro) {
+        if (this.activeCollageChunkIdx !== -1) this._renderCollageChunk(-1);
+        this.activeLineIdx = -1;
+        this.activeWordIdx = -1;
+        this._showInterlude("collage-intro", null, "inside");
+        return;
+      }
+      this._hideInterlude();
+      if (this.activeCollageChunkIdx !== 0) this._renderCollageChunk(0);
+      this.revealedCollageWordIdx = 0;
+      this.activeCollageWordIdx = 0;
+      this.activeLineIdx = firstChunk ? firstChunk.lineIdx : 0;
+      this.activeWordIdx = 0;
+      this._syncCollageWordClasses(0, 0);
+      return;
+    }
+
+    let chunkIdx = 0;
+    for (let i = this.collageChunks.length - 1; i >= 0; i--) {
+      if (t >= this.collageChunks[i].start - 0.12) {
+        chunkIdx = i;
+        break;
+      }
+    }
+
+    const curChunk = this.collageChunks[chunkIdx];
+    const nextChunk = chunkIdx + 1 < this.collageChunks.length ? this.collageChunks[chunkIdx + 1] : null;
+    const gapLongEnough = !nextChunk || nextChunk.start - curChunk.end >= 2.1;
+    if (gapLongEnough && t > curChunk.end + 0.45 && (!nextChunk || t < nextChunk.start - 0.2)) {
+      if (this.activeCollageChunkIdx !== -1) this._renderCollageChunk(-1);
+      this.activeLineIdx = -1;
+      this.activeWordIdx = -1;
+      this._showInterlude(`collage-after-${chunkIdx}`, null, "inside");
+      return;
+    }
+
+    this._hideInterlude();
+    if (chunkIdx !== this.activeCollageChunkIdx) {
+      this._renderCollageChunk(chunkIdx);
+    }
+
+    const words = curChunk.words || [];
+    let revealedIdx = 0;
+    let activeW = -1;
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (t >= w.start - 0.05) {
+        revealedIdx = i;
+      }
+      if (t >= w.start - 0.05 && t < w.end) {
+        activeW = i;
+      }
+    }
+    if (activeW === -1) activeW = revealedIdx;
+
+    this.revealedCollageWordIdx = revealedIdx;
+    this.activeCollageWordIdx = activeW;
+    this.activeLineIdx = curChunk.lineIdx;
+    this.activeWordIdx = words[activeW]?.wordIdx ?? -1;
+    this._syncCollageWordClasses(revealedIdx, activeW);
+  }
+
+  _syncCollageWordClasses(revealedIdx, activeW) {
+    this.collageWordNodes.forEach((node, idx) => {
+      const revealed = idx <= revealedIdx;
+      const isActive = idx === activeW && revealed;
+      const isPast = revealed && idx < activeW;
+      node.classList.toggle("is-revealed", revealed);
+      node.classList.toggle("is-active", isActive);
+      node.classList.toggle("is-past", isPast);
+    });
+  }
+
   _renderLines() {
     this.lineNodes = [];
     this.lineBodyNodes = [];
@@ -462,16 +1142,7 @@ export class LyricsEngine {
     this.termCursorEl = null;
     this._lastCursorKey = "";
     this.activeWordIdx = -1;
-    this.constellationGroups = [];
-    this.activeConstellationGroupIdx = -1;
-    this.activeConstellationWordIdx = -1;
-    this.revealedConstellationWordIdx = -1;
-    this.constellationSkyEl = null;
-    this.constellationWordNodes = [];
-    this.constellationEpoch += 1;
-    this._lastConstellationPoints = [];
-    this.viewport?.classList.remove("constellation-sky-viewport");
-    this.container?.classList.remove("constellation-sky-container");
+    this._resetStageState();
     this.container.setAttribute("data-lyrics-style", this.displayStyle);
     this.container.classList.toggle("lyrics-unsynced", Boolean(this.lines.length && !this.synced));
     this.container.innerHTML = "";
@@ -503,6 +1174,58 @@ export class LyricsEngine {
         this.revealedConstellationWordIdx = 0;
         this.activeConstellationWordIdx = 0;
         this._syncSkyWordClasses(0, 0);
+        return;
+      }
+    }
+
+    if (style === "warp" && this.synced && !this.selectionMode) {
+      const flow = buildWordFlowSegments(this.lines);
+      if (flow.words.length) {
+        this.warpSegments = flow.segments;
+        this.warpWords = flow.words;
+        this.warpStageEl = this._mountStage("warp-stage");
+        const dual = document.createElement("div");
+        dual.className = "stage-dual-caption warp-dual-caption hidden";
+        this.container.appendChild(dual);
+        this.warpDualEl = dual;
+        this._updateWarpStage(this._lastTime || 0, -1);
+        return;
+      }
+    }
+
+    if (style === "wave" && this.synced && !this.selectionMode) {
+      const flow = buildWordFlowSegments(this.lines);
+      if (flow.words.length) {
+        this.waveSegments = flow.segments;
+        this.waveWords = flow.words;
+        this.waveStageEl = this._mountStage("wave-stage");
+        const dual = document.createElement("div");
+        dual.className = "stage-dual-caption wave-dual-caption hidden";
+        this.container.appendChild(dual);
+        this.waveDualEl = dual;
+        this._updateWaveStage(this._lastTime || 0, -1);
+        return;
+      }
+    }
+
+    if (style === "collage" && this.synced && !this.selectionMode) {
+      this.collageChunks = buildCollageChunks(this.lines);
+      if (this.collageChunks.length) {
+        this.collageStageEl = this._mountStage("collage-stage");
+        const card = document.createElement("div");
+        card.className = "collage-card";
+        this.collageStageEl.appendChild(card);
+        this.collageCardEl = card;
+
+        const dual = document.createElement("div");
+        dual.className = "stage-dual-caption collage-dual-caption hidden";
+        this.collageStageEl.appendChild(dual);
+        this.collageDualEl = dual;
+
+        this._renderCollageChunk(0);
+        this.revealedCollageWordIdx = 0;
+        this.activeCollageWordIdx = 0;
+        this._syncCollageWordClasses(0, 0);
         return;
       }
     }
@@ -715,6 +1438,18 @@ export class LyricsEngine {
 
     if (this.isConstellationSkyActive()) {
       this._updateConstellationSky(t, nextActive);
+      return;
+    }
+    if (this.isWarpStageActive()) {
+      this._updateWarpStage(t, nextActive);
+      return;
+    }
+    if (this.isWaveStageActive()) {
+      this._updateWaveStage(t, nextActive);
+      return;
+    }
+    if (this.isCollageStageActive()) {
+      this._updateCollageStage(t, nextActive);
       return;
     }
 
