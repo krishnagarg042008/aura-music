@@ -92,16 +92,16 @@ export function buildCommandItems({
   const items = [];
 
   const actions = [
-    { id: "play-pause", kind: "Action", title: "Play / Pause", subtitle: "Space", action: "play-pause" },
-    { id: "next-track", kind: "Action", title: "Next Track", subtitle: "Skip forward", action: "next" },
-    { id: "prev-track", kind: "Action", title: "Previous Track", subtitle: "Restart or go back", action: "prev" },
+    { id: "play-pause", kind: "Action", title: "Play / Pause", subtitle: "Space", shortcut: "Space", action: "play-pause" },
+    { id: "next-track", kind: "Action", title: "Next Track", subtitle: "Skip forward", shortcut: "→", action: "next" },
+    { id: "prev-track", kind: "Action", title: "Previous Track", subtitle: "Restart or go back", shortcut: "←", action: "prev" },
     { id: "cinema", kind: "Action", title: "Toggle Cinema Mode", subtitle: "Immersive lyrics view", action: "cinema" },
     { id: "fx-sound", kind: "Action", title: "Open Studio Console (Sound Modes)", subtitle: "Lo-Fi, Slowed + Reverb, EQ", action: "fx-sound" },
     { id: "fx-atmosphere", kind: "Action", title: "Open Beat Sync & Atmosphere", subtitle: "BPM, themes, particles", action: "fx-atmosphere" },
     { id: "open-history", kind: "Action", title: "View Listening History", subtitle: "Recent plays & listening stats", action: "history" },
     { id: "open-account", kind: "Action", title: "Account & Cloud Sync", subtitle: "Sign in, Google Auth & link phone", action: "account" },
-    { id: "shuffle", kind: "Action", title: "Toggle Shuffle", subtitle: "Shortcut: S", action: "shuffle" },
-    { id: "repeat", kind: "Action", title: "Cycle Repeat Mode", subtitle: "Shortcut: R", action: "repeat" },
+    { id: "shuffle", kind: "Action", title: "Toggle Shuffle", subtitle: "Shortcut: S", shortcut: "S", action: "shuffle" },
+    { id: "repeat", kind: "Action", title: "Cycle Repeat Mode", subtitle: "Shortcut: R", shortcut: "R", action: "repeat" },
     { id: "sleep-15", kind: "Timer", title: "Sleep Timer: 15 Minutes", subtitle: "Fade out automatically", action: "sleep-15" },
     { id: "sleep-30", kind: "Timer", title: "Sleep Timer: 30 Minutes", subtitle: "Fade out automatically", action: "sleep-30" },
     { id: "sleep-off", kind: "Timer", title: "Cancel Sleep Timer", subtitle: "Turn off sleep timer", action: "sleep-off" },
@@ -121,8 +121,14 @@ export function buildCommandItems({
     });
   }
 
+  const trackItems = [];
+  const playlistItems = [];
+  const vibeItems = [];
+  const soundItems = [];
+  const lyricsItems = [];
+
   for (const mode of soundModes) {
-    items.push({
+    soundItems.push({
       id: `sound:${mode.id}`,
       kind: "Sound Mode",
       title: mode.label,
@@ -133,7 +139,7 @@ export function buildCommandItems({
   }
 
   for (const vibe of vibes) {
-    items.push({
+    vibeItems.push({
       id: `vibe:${vibe.id}`,
       kind: "Vibe",
       title: vibe.label,
@@ -144,7 +150,7 @@ export function buildCommandItems({
   }
 
   for (const style of lyricsStyles) {
-    items.push({
+    lyricsItems.push({
       id: `lyrics-style:${style.id}`,
       kind: "Lyrics",
       title: `Lyrics Style: ${style.label}`,
@@ -155,7 +161,7 @@ export function buildCommandItems({
   }
 
   for (const pl of playlists) {
-    items.push({
+    playlistItems.push({
       id: `playlist:${pl.id}`,
       kind: "Playlist",
       title: pl.name,
@@ -169,7 +175,7 @@ export function buildCommandItems({
   for (const tr of tracks) {
     if (!tr || !tr.videoId || seenVid.has(tr.videoId)) continue;
     seenVid.add(tr.videoId);
-    items.push({
+    trackItems.push({
       id: `track:${tr.videoId}`,
       kind: "Track",
       title: tr.title || "Unknown Track",
@@ -179,10 +185,36 @@ export function buildCommandItems({
     });
   }
 
-  items.push(...actions);
+  items.push(...soundItems, ...vibeItems, ...lyricsItems, ...playlistItems, ...trackItems, ...actions);
 
   if (!q) {
-    return items.slice(0, 14);
+    const curated = [];
+    const seenIds = new Set();
+    const pushUnique = (list, limit) => {
+      let added = 0;
+      for (const item of list) {
+        if (curated.length >= 14 || added >= limit) break;
+        if (!item || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        curated.push(item);
+        added += 1;
+      }
+    };
+
+    const priorityActions = pipSupported
+      ? actions.filter((a) => ["play-pause", "next-track", "pip", "fx-sound", "fx-atmosphere"].includes(a.id))
+      : actions.filter((a) => ["play-pause", "next-track", "fx-sound", "fx-atmosphere", "cinema"].includes(a.id));
+
+    pushUnique(priorityActions, 5);
+    pushUnique(trackItems, 2);
+    pushUnique(playlistItems, 2);
+    pushUnique(vibeItems, 3);
+    pushUnique(soundItems, 3);
+    pushUnique(lyricsItems, 2);
+    pushUnique(actions, 14);
+    const kindOrder = { Action: 0, Track: 1, Playlist: 2, Vibe: 3, "Sound Mode": 4, Lyrics: 5, Timer: 6, Atmosphere: 7 };
+    curated.sort((a, b) => (kindOrder[a.kind] ?? 99) - (kindOrder[b.kind] ?? 99));
+    return curated;
   }
 
   const tokens = q.split(/\s+/).filter(Boolean);

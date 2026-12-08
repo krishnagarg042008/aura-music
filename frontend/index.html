@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0a0b14" />
+  <meta name="theme-color" content="#07080d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="AURA - Immersive Spatial 3D YouTube Music Player with kinetic synchronized lyrics and dynamic vibes" />
+  <meta name="description" content="AURA — Spatial 3D YouTube Music Player with kinetic synchronized lyrics and adaptive atmospheres" />
   <title>AURA — Spatial YouTube Music</title>
 
   <link rel="manifest" href="/manifest.json" />
@@ -15,9 +15,9 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Space+Grotesk:wght@500;700&family=Syne:wght@700;800&family=Zen+Kaku+Gothic+New:wght@700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="/css/styles.css?v=33" />
+  <link rel="stylesheet" href="/css/styles.css?v=34" />
 
   <script type="importmap">
     {
@@ -27,13 +27,18 @@
     }
   </script>
 
-  <!-- Vercel Web Analytics -->
+  <!-- Conditional Vercel Web Analytics (avoids local/non-Vercel 404s) -->
   <script>
-    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    if (window.location.hostname.endsWith(".vercel.app")) {
+      window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+      var s = document.createElement("script");
+      s.defer = true;
+      s.src = "/_vercel/insights/script.js";
+      document.head.appendChild(s);
+    }
   </script>
-  <script defer src="/_vercel/insights/script.js"></script>
 </head>
-<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced" data-winter-snow="gentle" data-lyrics-style="kinetic">
+<body data-vibe="synth" data-has-track="false" data-visual-intensity="balanced" data-winter-snow="off" data-lyrics-style="kinetic">
   <canvas id="bg-canvas"></canvas>
   <div id="ambient-cover-layer" class="ambient-cover-layer" aria-hidden="true">
     <img id="ambient-cover-img" alt="" referrerpolicy="no-referrer" />
@@ -69,35 +74,53 @@
       </g>
     </svg>
   </div>
-  <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
+  <canvas id="snow-canvas" class="snow-canvas hidden" aria-hidden="true"></canvas>
 
   <div id="app" class="app-shell" data-mobile-view="player">
     <aside class="sidebar glass-panel" id="sidebar-panel">
       <div class="brand">
-        <div class="brand-orb"></div>
-        <span>AURA</span>
-        <button id="sidebar-close-btn" class="icon-btn mobile-only sidebar-close-btn" title="Back to Player">&times;</button>
+        <div class="brand-lockup">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="13.5" fill="none" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.2"/>
+            <circle cx="16" cy="16" r="8.5" fill="none" stroke="url(#brand-grad)" stroke-width="1.5"/>
+            <circle cx="16" cy="16" r="3" fill="url(#brand-grad)"/>
+            <defs>
+              <linearGradient id="brand-grad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="var(--accent-1)"/>
+                <stop offset="100%" stop-color="var(--accent-2)"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span class="brand-wordmark">AURA</span>
+          <span class="brand-edition">SPATIAL</span>
+        </div>
+        <button id="sidebar-close-btn" class="icon-btn mobile-only sidebar-close-btn" type="button" title="Back to Player" aria-label="Back to Player">&times;</button>
       </div>
 
       <!-- Sidebar Mode Switcher -->
-      <div class="nav-tabs">
-        <button id="tab-discover" class="nav-tab active">Discover</button>
-        <button id="tab-playlists" class="nav-tab">Playlists</button>
-        <button id="tab-queue" class="nav-tab">Queue (<span id="tab-queue-count">0</span>)</button>
-        <button id="tab-history" class="nav-tab">History</button>
+      <div class="nav-tabs" role="tablist" aria-label="Library Navigation">
+        <button id="tab-discover" class="nav-tab active" type="button" role="tab" aria-selected="true">Discover</button>
+        <button id="tab-playlists" class="nav-tab" type="button" role="tab" aria-selected="false">Playlists</button>
+        <button id="tab-queue" class="nav-tab" type="button" role="tab" aria-selected="false">
+          <span>Queue</span>
+          <span id="tab-queue-count" class="tab-count-badge hidden">0</span>
+        </button>
+        <button id="tab-history" class="nav-tab" type="button" role="tab" aria-selected="false">History</button>
       </div>
 
       <!-- DISCOVER VIEW -->
       <div id="discover-panel" class="sidebar-panel">
         <div class="search-box">
-          <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-          <input id="search-input" type="text" placeholder="Search song or paste Spotify / Apple link..." autocomplete="off" />
-          <button id="clear-search" class="icon-btn hidden" title="Clear">&times;</button>
+          <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input id="search-input" type="text" placeholder="Search tracks or paste link..." autocomplete="off" aria-label="Search tracks or paste Spotify or Apple Music link" />
+          <button id="clear-search" class="icon-btn hidden" type="button" title="Clear" aria-label="Clear search">&times;</button>
           <button id="cmd-k-trigger" class="kbd-hint desktop-only" type="button" title="Quick Command Palette (Cmd/Ctrl + K)">&#8984;K</button>
         </div>
 
         <div id="discover-shelf" class="discover-shelf">
-          <div id="mood-chips-row" class="mood-chips-row" role="list" aria-label="Mood filters"></div>
+          <div class="mood-chips-wrap">
+            <div id="mood-chips-row" class="mood-chips-row" role="list" aria-label="Mood filters"></div>
+          </div>
           <div id="recent-shelf" class="recent-shelf hidden">
             <div class="section-label recent-label">Jump Back In</div>
             <div id="recent-shelf-row" class="recent-shelf-row"></div>
@@ -131,21 +154,21 @@
         <!-- Playlist Overview -->
         <div id="playlist-home" class="playlist-subview">
           <div class="playlist-actions-bar">
-            <button id="new-playlist-btn" class="pl-action-btn">+ New Playlist</button>
-            <button id="toggle-import-btn" class="pl-action-btn secondary" title="Import track, album, or playlist from YouTube, Spotify, or Apple Music">Import Link</button>
+            <button id="new-playlist-btn" class="pl-action-btn" type="button">+ New Playlist</button>
+            <button id="toggle-import-btn" class="pl-action-btn secondary" type="button" title="Import track, album, or playlist from YouTube, Spotify, or Apple Music">Import Link</button>
           </div>
 
           <div id="import-box" class="import-box hidden">
             <input id="import-url-input" type="text" placeholder="YouTube, Spotify, or Apple Music URL..." />
-            <button id="import-submit-btn">Import</button>
+            <button id="import-submit-btn" type="button">Import</button>
           </div>
           <div id="import-status" class="import-status hidden"></div>
 
           <div id="playlists-list" class="track-list"></div>
 
           <div class="library-backup-bar">
-            <button id="export-library-btn" class="backup-btn" title="Export playlists & settings as JSON">Export Backup</button>
-            <button id="import-library-btn" class="backup-btn" title="Import playlists & settings from JSON">Restore Backup</button>
+            <button id="export-library-btn" class="backup-btn" type="button" title="Export playlists & settings as JSON">Export Backup</button>
+            <button id="import-library-btn" class="backup-btn" type="button" title="Import playlists & settings from JSON">Restore Backup</button>
             <input id="import-library-file" type="file" accept="application/json,.json" class="hidden" />
           </div>
         </div>
@@ -153,12 +176,12 @@
         <!-- Inside a Specific Playlist -->
         <div id="playlist-detail" class="playlist-subview hidden">
           <div class="pl-detail-header">
-            <button id="pl-back-btn" class="pl-back-btn">&larr; All</button>
+            <button id="pl-back-btn" class="pl-back-btn" type="button">&larr; All</button>
             <div class="pl-detail-meta">
               <div id="pl-detail-name" class="pl-detail-name">Playlist</div>
               <div id="pl-detail-count" class="pl-detail-count">0 songs</div>
             </div>
-            <button id="pl-play-all-btn" class="pl-play-all" title="Play playlist">&#9654;</button>
+            <button id="pl-play-all-btn" class="pl-play-all" type="button" title="Play playlist" aria-label="Play playlist">&#9654;</button>
           </div>
           <div id="pl-tracks-list" class="track-list"></div>
         </div>
@@ -171,7 +194,7 @@
             <div class="queue-panel-title">Play Queue</div>
             <div id="sidebar-queue-sub" class="queue-panel-sub">0 tracks upcoming</div>
           </div>
-          <button id="sidebar-queue-clear-btn" class="glass-pill queue-pill-btn" title="Clear upcoming tracks">Clear</button>
+          <button id="sidebar-queue-clear-btn" class="glass-pill queue-pill-btn" type="button" title="Clear upcoming tracks">Clear</button>
         </div>
 
         <div class="section-label">Currently Playing</div>
@@ -193,7 +216,7 @@
               <span id="history-sync-pill" class="history-sync-pill">Local Browser</span>
             </div>
           </div>
-          <button id="history-clear-btn" class="glass-pill queue-pill-btn" title="Clear listening history">Clear</button>
+          <button id="history-clear-btn" class="glass-pill queue-pill-btn" type="button" title="Clear listening history">Clear</button>
         </div>
 
         <div id="history-stats-row" class="history-stats-row">
@@ -212,9 +235,9 @@
         </div>
 
         <div class="search-box history-search-box">
-          <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-          <input id="history-search-input" type="text" placeholder="Filter history by song or artist..." autocomplete="off" />
-          <button id="history-search-clear" class="icon-btn hidden" title="Clear filter">&times;</button>
+          <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input id="history-search-input" type="text" placeholder="Filter history..." autocomplete="off" />
+          <button id="history-search-clear" class="icon-btn hidden" type="button" title="Clear filter" aria-label="Clear filter">&times;</button>
         </div>
 
         <div id="history-list" class="track-list history-list"></div>
@@ -231,18 +254,18 @@
           </button>
           <div id="vibe-popover" class="header-popover vibe-popover glass-panel hidden" role="menu">
             <div class="popover-header-row">
-              <span class="popover-title">Spatial Vibe</span>
+              <span class="popover-title">Spatial Atmosphere</span>
             </div>
             <div class="vibe-pills" id="vibe-pills">
-              <button data-vibe="chill">Chill</button>
-              <button data-vibe="hype">Hype</button>
-              <button data-vibe="synth" class="active">Synth</button>
-              <button data-vibe="melancholy">Rain</button>
-              <button data-vibe="rock">Rock</button>
-              <button data-vibe="romantic">Romance</button>
-              <button data-vibe="spiritual">Spiritual</button>
-              <button data-vibe="cosmic">Cosmic</button>
-              <button data-vibe="anime">Anime</button>
+              <button type="button" data-vibe="chill"><span class="vibe-swatch" style="--sw:#4fd1c5"></span><span>Liquid Chill</span></button>
+              <button type="button" data-vibe="hype"><span class="vibe-swatch" style="--sw:#f97316"></span><span>Kinetic Hype</span></button>
+              <button type="button" data-vibe="synth" class="active"><span class="vibe-swatch" style="--sw:#ec4899"></span><span>Neon Synth</span></button>
+              <button type="button" data-vibe="melancholy"><span class="vibe-swatch" style="--sw:#38bdf8"></span><span>Velvet Rain</span></button>
+              <button type="button" data-vibe="rock"><span class="vibe-swatch" style="--sw:#ef4444"></span><span>Molten Core</span></button>
+              <button type="button" data-vibe="romantic"><span class="vibe-swatch" style="--sw:#f43f5e"></span><span>Golden Bloom</span></button>
+              <button type="button" data-vibe="spiritual"><span class="vibe-swatch" style="--sw:#f59e0b"></span><span>Sacred Aura</span></button>
+              <button type="button" data-vibe="cosmic"><span class="vibe-swatch" style="--sw:#8b5cf6"></span><span>Cosmic Drift</span></button>
+              <button type="button" data-vibe="anime"><span class="vibe-swatch" style="--sw:#f472b6"></span><span>Sakura Drift</span></button>
             </div>
           </div>
         </div>
@@ -259,24 +282,24 @@
                 <button id="sync-reset-btn" class="sync-reset-btn" type="button" title="Reset sync to 0.00s">Reset</button>
               </div>
               <div class="sync-tuner-row">
-                <button id="offset-minus-1" class="sync-step-btn" data-delta="-1.0" title="Shift lyrics earlier by 1.0s" aria-label="Decrease offset by 1.0s">-1.0s</button>
-                <button id="offset-minus" class="sync-step-btn" data-delta="-0.25" title="Shift lyrics earlier by 0.25s" aria-label="Decrease offset by 0.25s">-0.25s</button>
+                <button id="offset-minus-1" type="button" class="sync-step-btn" data-delta="-1.0" title="Shift lyrics earlier by 1.0s" aria-label="Decrease offset by 1.0s">-1.0s</button>
+                <button id="offset-minus" type="button" class="sync-step-btn" data-delta="-0.25" title="Shift lyrics earlier by 0.25s" aria-label="Decrease offset by 0.25s">-0.25s</button>
                 <span id="sync-popover-val" class="offset-badge" title="Click to reset sync to 0.00s">0.00s</span>
-                <button id="offset-plus" class="sync-step-btn" data-delta="0.25" title="Shift lyrics later by 0.25s" aria-label="Increase offset by 0.25s">+0.25s</button>
-                <button id="offset-plus-1" class="sync-step-btn" data-delta="1.0" title="Shift lyrics later by 1.0s" aria-label="Increase offset by 1.0s">+1.0s</button>
+                <button id="offset-plus" type="button" class="sync-step-btn" data-delta="0.25" title="Shift lyrics later by 0.25s" aria-label="Increase offset by 0.25s">+0.25s</button>
+                <button id="offset-plus-1" type="button" class="sync-step-btn" data-delta="1.0" title="Shift lyrics later by 1.0s" aria-label="Increase offset by 1.0s">+1.0s</button>
               </div>
               <div class="sync-popover-hint">Hotkeys: [ / ] shift &middot; Shift &plusmn;0.5s &middot; \ reset</div>
             </div>
           </div>
-          <button id="pip-btn" class="glass-pill action-pill desktop-only hidden" title="Floating Mini Player (Picture-in-Picture)">
+          <button id="pip-btn" class="glass-pill action-pill desktop-only hidden" type="button" title="Floating Mini Player (Picture-in-Picture)">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98V5c0-1.1-.9-2-2-2zm0 16.01H3V4.98h18v14.03z"/></svg>
             <span>Mini</span>
           </button>
-          <button id="audio-fx-btn" class="glass-pill action-pill" title="EQ, Crossfade, Themes &amp; Ambient Visuals">
+          <button id="audio-fx-btn" class="glass-pill action-pill" type="button" title="Studio Console: Sound Modes, EQ &amp; Atmosphere">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
-            <span>FX</span>
+            <span>Studio</span>
           </button>
-          <button id="immersion-btn" class="glass-pill action-pill desktop-only" title="Enter Cinema Mode">
+          <button id="immersion-btn" class="glass-pill action-pill desktop-only" type="button" title="Enter Cinema Mode">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
             <span class="immersion-text">Cinema</span>
           </button>
@@ -291,19 +314,19 @@
 
         <!-- Cinema Mode Controls (Replaces header-actions seamlessly) -->
         <div id="cinema-hud" class="cinema-hud hidden" aria-label="Cinema Mode Controls">
-          <button id="cinema-fx-btn" class="cinema-hud-pill glass-pill" title="EQ, Pastel Skies &amp; Visuals">
+          <button id="cinema-fx-btn" class="cinema-hud-pill glass-pill" type="button" title="Studio Console &amp; Visuals">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
-            <span>FX</span>
+            <span>Studio</span>
           </button>
-          <button id="cinema-queue-btn" class="cinema-hud-pill glass-pill" title="Toggle Queue">
+          <button id="cinema-queue-btn" class="cinema-hud-pill glass-pill" type="button" title="Toggle Queue">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
             <span>Queue (<span id="cinema-queue-count">0</span>)</span>
           </button>
-          <button id="cinema-exit-btn" class="cinema-hud-pill glass-pill" title="Exit Cinema Mode (Esc)">
+          <button id="cinema-exit-btn" class="cinema-hud-pill glass-pill" type="button" title="Exit Cinema Mode (Esc)">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
             <span>Exit</span>
           </button>
-          <button id="cinema-fs-btn" class="cinema-hud-pill glass-pill" title="Toggle Fullscreen">
+          <button id="cinema-fs-btn" class="cinema-hud-pill glass-pill" type="button" title="Toggle Fullscreen">
             <svg viewBox="0 0 24 24" class="icon fs-expand"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
             <svg viewBox="0 0 24 24" class="icon fs-compress hidden"><path fill="currentColor" d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-14v3h3v2h-5V5h2z"/></svg>
             <span class="fs-text">Fullscreen</span>
@@ -318,7 +341,16 @@
             <canvas id="cover-halo-canvas" class="cover-halo-canvas" aria-hidden="true"></canvas>
             <img id="album-art" src="" alt="Album Art" referrerpolicy="no-referrer" class="album-art hidden" />
             <div id="art-placeholder" class="art-placeholder">
-              <span>Search &amp; play any song</span>
+              <div class="art-placeholder-crest" aria-hidden="true">
+                <svg viewBox="0 0 120 120" class="art-disc-svg">
+                  <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="1"/>
+                  <circle cx="60" cy="60" r="38" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 5"/>
+                  <circle cx="60" cy="60" r="24" fill="none" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.2"/>
+                  <circle cx="60" cy="60" r="7" fill="currentColor" fill-opacity="0.45"/>
+                </svg>
+              </div>
+              <span class="art-placeholder-title">AURA Listening Room</span>
+              <span class="art-placeholder-sub">Choose a track or mood to begin</span>
             </div>
             <div class="cover-glare" aria-hidden="true"></div>
             <div id="cover-heart-burst" class="cover-heart-burst" aria-hidden="true">&#9829;</div>
@@ -327,17 +359,17 @@
           <div class="track-meta-row">
             <div class="track-meta">
               <h1 id="track-title">Select a Track</h1>
-              <p id="track-artist">Every song on YouTube, spatialized in 3D</p>
+              <p id="track-artist">Spatial Audio &middot; &#8984;K</p>
               <button id="active-fx-chip" class="active-fx-chip hidden" type="button" title="Open Sound Modes &amp; Audio Effects"></button>
             </div>
             <div class="track-meta-btns">
-              <button id="fav-btn" class="mini-round-btn" title="Save to Favorites" aria-label="Save to Favorites">
+              <button id="fav-btn" class="mini-round-btn" type="button" title="Save to Favorites" aria-label="Save to Favorites">
                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
               </button>
-              <button id="add-to-pl-btn" class="mini-round-btn" title="Add to Playlist" aria-label="Add to Playlist">
+              <button id="add-to-pl-btn" class="mini-round-btn" type="button" title="Add to Playlist" aria-label="Add to Playlist">
                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
               </button>
-              <button id="queue-toggle-btn" class="mini-round-btn" title="View Queue" aria-label="View Queue">
+              <button id="queue-toggle-btn" class="mini-round-btn" type="button" title="View Queue" aria-label="View Queue">
                 <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                 <span id="queue-badge" class="queue-mini-badge hidden">0</span>
               </button>
@@ -354,35 +386,38 @@
           </div>
 
           <div class="transport">
-            <button id="shuffle-btn" class="ctrl-btn ctrl-mode-btn" title="Shuffle Queue (S)" aria-label="Shuffle Queue" aria-pressed="false">
+            <button id="shuffle-btn" class="ctrl-btn ctrl-mode-btn" type="button" title="Shuffle Queue (S)" aria-label="Shuffle Queue" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
             </button>
-            <button id="prev-btn" class="ctrl-btn" title="Previous" aria-label="Previous track">
+            <button id="prev-btn" class="ctrl-btn" type="button" title="Previous" aria-label="Previous track">
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
             </button>
-            <button id="play-btn" class="ctrl-btn play-main" title="Play / Pause (Space)" aria-label="Play or Pause">
+            <button id="play-btn" class="ctrl-btn play-main" type="button" title="Play / Pause (Space)" aria-label="Play or Pause">
               <svg id="play-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
               <svg id="pause-icon" class="hidden" viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
             </button>
-            <button id="next-btn" class="ctrl-btn" title="Next" aria-label="Next track">
+            <button id="next-btn" class="ctrl-btn" type="button" title="Next" aria-label="Next track">
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
             </button>
-            <button id="repeat-btn" class="ctrl-btn ctrl-mode-btn" title="Repeat: Off (R)" aria-label="Repeat Mode">
+            <button id="repeat-btn" class="ctrl-btn ctrl-mode-btn" type="button" title="Repeat: Off (R)" aria-label="Repeat Mode">
               <svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
               <span id="repeat-one-badge" class="repeat-one-badge hidden">1</span>
             </button>
           </div>
 
           <div class="volume-row">
-            <button id="vol-mute-btn" class="vol-btn" title="Mute/Unmute" aria-label="Volume">
+            <button id="vol-mute-btn" class="vol-btn" type="button" title="Mute/Unmute" aria-label="Volume">
               <svg viewBox="0 0 24 24" class="vol-icon"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
             </button>
             <input id="volume-bar" type="range" min="0" max="1" step="0.01" value="0.85" aria-label="Volume control" />
-            <button id="autoradio-btn" class="radio-toggle-pill active" title="Autoplay endless radio when queue ends" aria-pressed="true">Radio</button>
+            <button id="autoradio-btn" class="radio-toggle-pill active" type="button" title="Autoplay endless radio when queue ends" aria-pressed="true">
+              <span class="radio-dot" aria-hidden="true"></span>
+              <span>Radio</span>
+            </button>
             <span id="sync-badge" class="sync-badge">IDLE</span>
           </div>
 
-          <button id="mobile-lyrics-quick-btn" class="mobile-lyrics-pill glass-pill mobile-only" title="View Lyrics">
+          <button id="mobile-lyrics-quick-btn" class="mobile-lyrics-pill glass-pill mobile-only" type="button" title="View Lyrics">
             <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h4l3 3 3-3h4c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H7v-2h10v2zm0-3H7V9h10v2zm0-3H7V6h10v2z"/></svg>
             <span>Live Lyrics</span>
           </button>
@@ -392,100 +427,101 @@
           <canvas id="lyrics-fx-canvas" class="lyrics-fx-canvas hidden" aria-hidden="true"></canvas>
 
           <div class="lyrics-mobile-header mobile-only">
-            <button id="lyrics-back-btn" class="lyrics-back-btn glass-pill">&larr; Player</button>
+            <button id="lyrics-back-btn" class="lyrics-back-btn glass-pill" type="button">&larr; Player</button>
             <span class="lyrics-mobile-title">Live Lyrics</span>
           </div>
 
-          <div class="lyrics-tools" id="lyrics-tools">
-            <div class="lyric-style-menu-wrap" id="lyric-style-menu-wrap">
-              <button id="lyric-style-btn" class="lyrics-tool-pill glass-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Switch lyrics display style">
-                <span id="lyric-style-btn-label">Style: Classic</span>
-              </button>
-              <div id="lyric-style-popover" class="lyric-style-popover glass-panel hidden" role="menu" aria-label="Lyrics Display Style">
-                <div class="popover-header-row">
-                  <span class="popover-title">Lyrics Style</span>
-                </div>
-                <div class="lyric-style-options" id="lyric-style-popover-options">
-                  <button type="button" class="lyric-style-option active" data-lyrics-style="kinetic" role="menuitemradio" aria-checked="true">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Classic</strong>
-                      <small>Word-synced karaoke glow</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="terminal" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon mono" aria-hidden="true">&gt;_</span>
-                    <span class="lyric-style-meta">
-                      <strong>Terminal</strong>
-                      <small>Live phosphor CLI stream</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="constellation" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 12l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9.9-2.6zM5 15l.7 1.8L7.5 17.5l-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7L5 15z"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Constellation</strong>
-                      <small>Connected star map sky</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="aerial" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 10.5C6.5 8.5 9.5 8.5 12 10.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2zm0 5C6.5 13.5 9.5 13.5 12 15.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2z"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Aerial Floating</strong>
-                      <small>Weightless drifting verse</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="warp" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 12L4 5m8 7l8-7m-8 7l-8 7m8-7l8 7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Warp</strong>
-                      <small>3D Z-depth word tunnel</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="wave" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 14c3.2 0 4.5-4.5 10-4.5S18.8 14 22 14"/><circle cx="12" cy="9.5" r="2.1" fill="currentColor"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Wave</strong>
-                      <small>Luminous audio ribbon flow</small>
-                    </span>
-                  </button>
-                  <button type="button" class="lyric-style-option" data-lyrics-style="collage" role="menuitemradio" aria-checked="false">
-                    <span class="lyric-style-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="9" height="6" rx="1.2" transform="rotate(-5 7.5 7.5)" fill="currentColor"/><rect x="11.5" y="12.5" width="9.5" height="6.5" rx="1.2" transform="rotate(4 16.2 15.7)" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-                    </span>
-                    <span class="lyric-style-meta">
-                      <strong>Collage</strong>
-                      <small>Kinetic editorial cutouts</small>
-                    </span>
-                  </button>
+          <div class="lyrics-header-bar">
+            <div class="lyrics-tools" id="lyrics-tools">
+              <div class="lyric-style-menu-wrap" id="lyric-style-menu-wrap">
+                <button id="lyric-style-btn" class="lyrics-tool-pill glass-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Switch lyrics display style">
+                  <span id="lyric-style-btn-label">Style: Classic</span>
+                </button>
+                <div id="lyric-style-popover" class="lyric-style-popover glass-panel hidden" role="menu" aria-label="Lyrics Display Style">
+                  <div class="popover-header-row">
+                    <span class="popover-title">Lyrics Style</span>
+                  </div>
+                  <div class="lyric-style-options" id="lyric-style-popover-options">
+                    <button type="button" class="lyric-style-option active" data-lyrics-style="kinetic" role="menuitemradio" aria-checked="true">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Classic</strong>
+                        <small>Word-synced karaoke glow</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="terminal" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon mono" aria-hidden="true">&gt;_</span>
+                      <span class="lyric-style-meta">
+                        <strong>Terminal</strong>
+                        <small>Studio timecode CLI stream</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="constellation" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 12l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9.9-2.6zM5 15l.7 1.8L7.5 17.5l-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7L5 15z"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Constellation</strong>
+                        <small>Connected star map sky</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="aerial" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 10.5C6.5 8.5 9.5 8.5 12 10.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2zm0 5C6.5 13.5 9.5 13.5 12 15.5s5.5 2 8 0v2.2c-2.5 2-5.5 2-8 0s-5.5-2-8 0v-2.2z"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Aerial Floating</strong>
+                        <small>Weightless drifting verse</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="warp" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 12L4 5m8 7l8-7m-8 7l-8 7m8-7l8 7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Warp</strong>
+                        <small>3D Z-depth word tunnel</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="wave" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 14c3.2 0 4.5-4.5 10-4.5S18.8 14 22 14"/><circle cx="12" cy="9.5" r="2.1" fill="currentColor"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Wave</strong>
+                        <small>Luminous audio ribbon flow</small>
+                      </span>
+                    </button>
+                    <button type="button" class="lyric-style-option" data-lyrics-style="collage" role="menuitemradio" aria-checked="false">
+                      <span class="lyric-style-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="9" height="6" rx="1.2" transform="rotate(-5 7.5 7.5)" fill="currentColor"/><rect x="11.5" y="12.5" width="9.5" height="6.5" rx="1.2" transform="rotate(4 16.2 15.7)" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                      </span>
+                      <span class="lyric-style-meta">
+                        <strong>Collage</strong>
+                        <small>Kinetic editorial cutouts</small>
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
+              <button id="script-toggle-btn" class="lyrics-tool-pill glass-pill hidden" type="button" title="Toggle Hinglish / Dual-Script display">Hinglish</button>
+              <button id="paste-lrc-btn" class="lyrics-tool-pill glass-pill" type="button" title="Paste custom LRC or plain lyrics">Paste LRC</button>
+              <button id="lyric-card-btn" class="lyrics-tool-pill glass-pill" type="button" title="Select lines to create a shareable quote card">Share Card</button>
             </div>
-            <button id="script-toggle-btn" class="lyrics-tool-pill glass-pill hidden" title="Toggle Hinglish / Dual-Script display">Hinglish</button>
-            <button id="paste-lrc-btn" class="lyrics-tool-pill glass-pill" title="Paste custom LRC or plain lyrics">Paste LRC</button>
-            <button id="lyric-card-btn" class="lyrics-tool-pill glass-pill" title="Select lines to create a shareable quote card">Share Card</button>
           </div>
 
           <div id="lyric-card-bar" class="lyric-card-bar glass-pill hidden">
             <span id="lyric-card-count">Select 1–4 lines</span>
-            <button id="generate-card-btn" class="card-bar-action" disabled>Create PNG</button>
-            <button id="cancel-card-btn" class="card-bar-cancel">Cancel</button>
+            <button id="generate-card-btn" class="card-bar-action" type="button" disabled>Create PNG</button>
+            <button id="cancel-card-btn" class="card-bar-cancel" type="button">Cancel</button>
           </div>
 
           <div id="lyrics-terminal-bar" class="lyrics-terminal-bar hidden" aria-hidden="true">
-            <div class="term-dots">
-              <span class="term-dot red"></span>
-              <span class="term-dot amber"></span>
-              <span class="term-dot green"></span>
+            <div class="term-live-indicator" aria-hidden="true">
+              <span class="term-live-dot"></span>
+              <span class="term-live-tag">TC</span>
             </div>
             <div id="lyrics-term-path" class="term-path">aura@spatial:~/lyrics$ stream</div>
             <div class="term-telemetry">
@@ -496,7 +532,7 @@
 
           <div id="lyrics-viewport" class="lyrics-viewport">
             <div id="lyrics-container" class="lyrics-container">
-              <p class="lyrics-empty">Lyrics will synchronize word-for-word here and adapt to your song's vibe.</p>
+              <p class="lyrics-empty">Lyrics will synchronize word-for-word here and adapt to your song&rsquo;s atmosphere.</p>
             </div>
           </div>
         </section>
@@ -516,7 +552,7 @@
         <div id="mini-artist" class="mini-artist">AURA Music</div>
       </div>
       <div class="mini-actions">
-        <button id="mini-play-btn" class="mini-ctrl-btn" title="Play / Pause" aria-label="Play or Pause">
+        <button id="mini-play-btn" class="mini-ctrl-btn" type="button" title="Play / Pause" aria-label="Play or Pause">
           <svg id="mini-play-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
           <svg id="mini-pause-icon" class="hidden" viewBox="0 0 24 24"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
         </button>
@@ -526,15 +562,15 @@
 
   <!-- Mobile Bottom Navigation Bar -->
   <nav id="mobile-nav" class="mobile-nav glass-panel" aria-label="Mobile Navigation">
-    <button id="mobile-tab-player" class="mobile-nav-btn active" data-target="player">
+    <button id="mobile-tab-player" class="mobile-nav-btn active" type="button" data-target="player">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
       <span>Player</span>
     </button>
-    <button id="mobile-tab-lyrics" class="mobile-nav-btn" data-target="lyrics">
+    <button id="mobile-tab-lyrics" class="mobile-nav-btn" type="button" data-target="lyrics">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h4l3 3 3-3h4c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H7v-2h10v2zm0-3H7V9h10v2zm0-3H7V6h10v2z"/></svg>
       <span>Lyrics</span>
     </button>
-    <button id="mobile-tab-discover" class="mobile-nav-btn" data-target="discover">
+    <button id="mobile-tab-discover" class="mobile-nav-btn" type="button" data-target="discover">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
       <span>Explore</span>
     </button>
@@ -548,19 +584,19 @@
           <h3>Add to Playlist</h3>
           <p id="modal-track-name" class="modal-sub">Select a playlist</p>
         </div>
-        <button id="modal-close-btn" class="icon-btn" aria-label="Close modal">&times;</button>
+        <button id="modal-close-btn" class="icon-btn" type="button" aria-label="Close modal">&times;</button>
       </div>
 
       <div id="modal-playlist-options" class="modal-options"></div>
 
       <div class="modal-create-row">
         <input id="modal-new-pl-input" type="text" placeholder="Or type a new playlist name..." />
-        <button id="modal-create-btn">Create &amp; Add</button>
+        <button id="modal-create-btn" type="button">Create &amp; Add</button>
       </div>
     </div>
   </div>
 
-  <!-- Generic Glassmorphic Dialog Modal (Replaces native prompt/confirm) -->
+  <!-- Generic Glassmorphic Dialog Modal -->
   <div id="dialog-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
     <div class="modal-card glass-panel">
       <div class="modal-header">
@@ -568,25 +604,25 @@
           <h3 id="dialog-title">Dialog</h3>
           <p id="dialog-message" class="modal-sub"></p>
         </div>
-        <button id="dialog-close-btn" class="icon-btn" aria-label="Close dialog">&times;</button>
+        <button id="dialog-close-btn" class="icon-btn" type="button" aria-label="Close dialog">&times;</button>
       </div>
       <input id="dialog-input" class="dialog-input hidden" type="text" placeholder="" />
       <div class="dialog-actions">
-        <button id="dialog-cancel-btn" class="dialog-btn secondary">Cancel</button>
-        <button id="dialog-confirm-btn" class="dialog-btn primary">Confirm</button>
+        <button id="dialog-cancel-btn" class="dialog-btn secondary" type="button">Cancel</button>
+        <button id="dialog-confirm-btn" class="dialog-btn primary" type="button">Confirm</button>
       </div>
     </div>
   </div>
 
-  <!-- Audio FX / 5-Band EQ & Crossfade Modal -->
+  <!-- Studio Console: Sound Modes, 5-Band EQ & Spatial Atmosphere -->
   <div id="audio-fx-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="audio-fx-title">
     <div class="modal-card glass-panel eq-modal-card">
       <div class="modal-header">
         <div>
           <h3 id="audio-fx-title">Studio Console</h3>
-          <p class="modal-sub">Sound Modes, Equalizer &amp; Spatial Atmosphere</p>
+          <p class="modal-sub">Acoustic DSP, EQ Curve &amp; Spatial Atmosphere</p>
         </div>
-        <button id="audio-fx-close-btn" class="icon-btn" aria-label="Close Studio Console">&times;</button>
+        <button id="audio-fx-close-btn" class="icon-btn" type="button" aria-label="Close Studio Console">&times;</button>
       </div>
 
       <p id="fx-yt-notice" class="fx-yt-notice hidden">Playing via YouTube Embed fallback — EQ, Reverb, Lo-Fi &amp; Crossfade apply on direct streams; speed snaps to closest YouTube rate.</p>
@@ -647,11 +683,15 @@
         <div class="fx-toggles fx-toggles-first">
           <div class="fx-section-title">5-Band Equalizer</div>
           <div class="eq-presets" id="eq-presets">
-            <button data-preset="flat" class="eq-preset-btn active">Flat</button>
-            <button data-preset="bass" class="eq-preset-btn">Spatial Bass</button>
-            <button data-preset="vocal" class="eq-preset-btn">Vocal</button>
-            <button data-preset="electronic" class="eq-preset-btn">Electronic</button>
-            <button data-preset="night" class="eq-preset-btn">Late Night</button>
+            <button type="button" data-preset="flat" class="eq-preset-btn active">Flat</button>
+            <button type="button" data-preset="bass" class="eq-preset-btn">Spatial Bass</button>
+            <button type="button" data-preset="vocal" class="eq-preset-btn">Vocal</button>
+            <button type="button" data-preset="electronic" class="eq-preset-btn">Electronic</button>
+            <button type="button" data-preset="night" class="eq-preset-btn">Late Night</button>
+          </div>
+
+          <div class="eq-curve-card">
+            <svg id="eq-curve-svg" class="eq-curve-svg" viewBox="0 0 380 86" preserveAspectRatio="none" aria-hidden="true"></svg>
           </div>
 
           <div class="eq-bands" id="eq-bands">
@@ -689,9 +729,9 @@
           <div class="fx-toggle-row">
             <span>Crossfade</span>
             <div class="crossfade-pills" id="crossfade-pills">
-              <button data-cf="0" class="cf-btn active">Off</button>
-              <button data-cf="2" class="cf-btn">2s</button>
-              <button data-cf="4" class="cf-btn">4s</button>
+              <button type="button" data-cf="0" class="cf-btn active">Off</button>
+              <button type="button" data-cf="2" class="cf-btn">2s</button>
+              <button type="button" data-cf="4" class="cf-btn">4s</button>
             </div>
           </div>
           <div class="fx-toggle-row">
@@ -712,19 +752,29 @@
 
       <div class="fx-tab-pane hidden" data-fx-pane="atmosphere">
         <div class="fx-toggles fx-toggles-first">
-          <div class="fx-section-title">Theme &amp; Backdrop</div>
-          <div class="fx-toggle-row">
-            <span>UI Theme Skin</span>
-            <div class="crossfade-pills wrap-pills" id="theme-skin-pills">
-              <button data-skin="default" class="skin-btn active">Default</button>
-              <button data-skin="anime" class="skin-btn">Anime UI</button>
-              <button data-skin="pastel" class="skin-btn">Pastel Sky</button>
-              <button data-skin="manga" class="skin-btn">Manga Ink</button>
-            </div>
+          <div class="fx-section-title">Curated Material Theme</div>
+          <div class="theme-swatch-grid" id="theme-skin-pills">
+            <button type="button" data-skin="default" class="skin-btn theme-swatch-card active">
+              <span class="theme-swatch-preview swatch-default" aria-hidden="true"></span>
+              <span class="theme-swatch-label">Obsidian</span>
+            </button>
+            <button type="button" data-skin="anime" class="skin-btn theme-swatch-card">
+              <span class="theme-swatch-preview swatch-anime" aria-hidden="true"></span>
+              <span class="theme-swatch-label">Anime Dusk</span>
+            </button>
+            <button type="button" data-skin="pastel" class="skin-btn theme-swatch-card">
+              <span class="theme-swatch-preview swatch-pastel" aria-hidden="true"></span>
+              <span class="theme-swatch-label">Pastel Sky</span>
+            </button>
+            <button type="button" data-skin="manga" class="skin-btn theme-swatch-card">
+              <span class="theme-swatch-preview swatch-manga" aria-hidden="true"></span>
+              <span class="theme-swatch-label">Manga Ink</span>
+            </button>
           </div>
-          <div class="fx-toggle-row">
-            <span>Lyrics Style</span>
-            <div class="crossfade-pills wrap-pills" id="lyrics-style-pills">
+
+          <div class="fx-control-block">
+            <span class="fx-block-label">Lyrics Display Style</span>
+            <div class="fx-pill-grid" id="lyrics-style-pills">
               <button type="button" data-lyrics-style="kinetic" class="lyric-style-btn active">Classic</button>
               <button type="button" data-lyrics-style="terminal" class="lyric-style-btn">Terminal</button>
               <button type="button" data-lyrics-style="constellation" class="lyric-style-btn">Constellation</button>
@@ -734,21 +784,23 @@
               <button type="button" data-lyrics-style="collage" class="lyric-style-btn">Collage</button>
             </div>
           </div>
-          <div class="fx-toggle-row">
-            <span>Anime Pastel Sky</span>
-            <div class="crossfade-pills wrap-pills" id="pastel-bg-pills">
-              <button data-pastel="off" class="pastel-btn active">Off</button>
-              <button data-pastel="daydream" class="pastel-btn">Daydream</button>
-              <button data-pastel="peach" class="pastel-btn">Peach</button>
-              <button data-pastel="ghibli" class="pastel-btn">Ghibli</button>
-              <button data-pastel="lavender" class="pastel-btn">Lavender</button>
+
+          <div class="fx-control-block">
+            <span class="fx-block-label">Sky Backdrop</span>
+            <div class="fx-pill-grid" id="pastel-bg-pills">
+              <button type="button" data-pastel="off" class="pastel-btn active">Off</button>
+              <button type="button" data-pastel="daydream" class="pastel-btn">Daydream</button>
+              <button type="button" data-pastel="peach" class="pastel-btn">Peach</button>
+              <button type="button" data-pastel="ghibli" class="pastel-btn">Ghibli</button>
+              <button type="button" data-pastel="lavender" class="pastel-btn">Lavender</button>
             </div>
           </div>
+
           <div class="fx-toggle-row">
-            <span>Winter Snow</span>
-            <div class="crossfade-pills wrap-pills" id="winter-snow-pills">
-              <button type="button" data-snow="off" class="snow-btn">Off</button>
-              <button type="button" data-snow="gentle" class="snow-btn active">Gentle</button>
+            <span>Winter Snowfall</span>
+            <div class="crossfade-pills" id="winter-snow-pills">
+              <button type="button" data-snow="off" class="snow-btn active">Off</button>
+              <button type="button" data-snow="gentle" class="snow-btn">Gentle</button>
               <button type="button" data-snow="cozy" class="snow-btn">Cozy</button>
               <button type="button" data-snow="blizzard" class="snow-btn">Flurry</button>
             </div>
@@ -756,9 +808,9 @@
           <div class="fx-toggle-row">
             <span>Visual Intensity</span>
             <div class="crossfade-pills" id="vis-intensity-pills">
-              <button data-intensity="minimal" class="vis-int-btn">Minimal</button>
-              <button data-intensity="balanced" class="vis-int-btn active">Balanced</button>
-              <button data-intensity="vivid" class="vis-int-btn">Vivid</button>
+              <button type="button" data-intensity="minimal" class="vis-int-btn">Minimal</button>
+              <button type="button" data-intensity="balanced" class="vis-int-btn active">Balanced</button>
+              <button type="button" data-intensity="vivid" class="vis-int-btn">Vivid</button>
             </div>
           </div>
           <label class="fx-toggle-row">
@@ -820,12 +872,12 @@
           <h3 id="lrc-modal-title">Custom Lyrics / LRC</h3>
           <p id="lrc-modal-sub" class="modal-sub">Paste [mm:ss.xx] synced LRC or plain lyrics</p>
         </div>
-        <button id="lrc-close-btn" class="icon-btn" aria-label="Close LRC modal">&times;</button>
+        <button id="lrc-close-btn" class="icon-btn" type="button" aria-label="Close LRC modal">&times;</button>
       </div>
       <textarea id="lrc-modal-input" class="lrc-textarea" rows="8" placeholder="[00:12.40] Paste LRC timestamps or plain lyrics here..."></textarea>
       <div class="dialog-actions">
-        <button id="lrc-clear-btn" class="dialog-btn secondary">Reset to Auto</button>
-        <button id="lrc-save-btn" class="dialog-btn primary">Save Lyrics</button>
+        <button id="lrc-clear-btn" class="dialog-btn secondary" type="button">Reset to Auto</button>
+        <button id="lrc-save-btn" class="dialog-btn primary" type="button">Save Lyrics</button>
       </div>
     </div>
   </div>
@@ -838,7 +890,7 @@
           <h3 id="card-modal-title">Lyric Quote Card</h3>
           <p class="modal-sub">Ready to save or share</p>
         </div>
-        <button id="card-close-btn" class="icon-btn" aria-label="Close card preview">&times;</button>
+        <button id="card-close-btn" class="icon-btn" type="button" aria-label="Close card preview">&times;</button>
       </div>
       <div class="card-style-pills" id="card-style-pills" role="group" aria-label="Card Theme">
         <button type="button" data-card-style="obsidian" class="card-style-btn active">Obsidian Glass</button>
@@ -847,8 +899,8 @@
       </div>
       <img id="card-preview-img" class="card-preview-img" alt="Lyric Quote Card Preview" />
       <div class="dialog-actions">
-        <button id="card-share-btn" class="dialog-btn secondary hidden">Share</button>
-        <button id="card-download-btn" class="dialog-btn primary">Download PNG</button>
+        <button id="card-share-btn" class="dialog-btn secondary hidden" type="button">Share</button>
+        <button id="card-download-btn" class="dialog-btn primary" type="button">Download PNG</button>
       </div>
     </div>
   </div>
@@ -862,17 +914,15 @@
         <div id="queue-count-sub" class="queue-count-sub">0 tracks upcoming</div>
       </div>
       <div class="queue-header-actions">
-        <button id="queue-clear-btn" class="glass-pill queue-pill-btn" title="Clear upcoming tracks">Clear Queue</button>
-        <button id="queue-close-btn" class="icon-btn queue-close-btn" title="Close Queue">&times;</button>
+        <button id="queue-clear-btn" class="glass-pill queue-pill-btn" type="button" title="Clear upcoming tracks">Clear Queue</button>
+        <button id="queue-close-btn" class="icon-btn queue-close-btn" type="button" title="Close Queue" aria-label="Close Queue">&times;</button>
       </div>
     </div>
 
     <div class="queue-body">
-      <!-- Currently Playing Section -->
       <div class="queue-section-label">Currently Playing</div>
       <div id="queue-current-card" class="queue-current-card"></div>
 
-      <!-- Up Next Section -->
       <div class="queue-section-header">
         <div class="queue-section-label">Up Next</div>
         <span id="queue-up-next-badge" class="queue-up-next-badge">0 tracks</span>
@@ -884,24 +934,24 @@
 
   <!-- Context Menu for Songs -->
   <div id="context-menu" class="context-menu glass-panel hidden" role="menu">
-    <button class="context-menu-item" data-action="play-now">
+    <button type="button" class="context-menu-item" data-action="play-now">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
       <span>Play Now</span>
     </button>
-    <button class="context-menu-item" data-action="play-next">
+    <button type="button" class="context-menu-item" data-action="play-next">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
       <span>Play Next</span>
     </button>
-    <button class="context-menu-item" data-action="add-queue">
+    <button type="button" class="context-menu-item" data-action="add-queue">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
       <span>Add to Queue</span>
     </button>
     <div class="context-menu-divider"></div>
-    <button class="context-menu-item" data-action="add-playlist">
+    <button type="button" class="context-menu-item" data-action="add-playlist">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg>
       <span>Add to Playlist</span>
     </button>
-    <button class="context-menu-item hidden" data-action="remove-item">
+    <button type="button" class="context-menu-item hidden" data-action="remove-item">
       <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
       <span id="context-remove-text">Remove</span>
     </button>
@@ -915,7 +965,7 @@
           <h3 id="auth-modal-title">AURA Account</h3>
           <p id="auth-modal-sub" class="modal-sub">Sync listening history, playlists &amp; custom lyrics</p>
         </div>
-        <button id="auth-close-btn" class="icon-btn" aria-label="Close account modal">&times;</button>
+        <button id="auth-close-btn" class="icon-btn" type="button" aria-label="Close account modal">&times;</button>
       </div>
 
       <!-- Guest / Sign-In View -->
@@ -1017,11 +1067,13 @@
   <div id="cmd-palette-modal" class="modal-backdrop cmd-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cmd-palette-input">
     <div class="modal-card glass-panel cmd-palette-card">
       <div class="cmd-search-row">
-        <svg viewBox="0 0 24 24" class="icon"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
         <input id="cmd-palette-input" type="text" placeholder="Search tracks, switch Vibes, Sound Modes, or commands..." autocomplete="off" />
         <button id="cmd-palette-close" class="kbd-hint" type="button">ESC</button>
       </div>
-      <div id="cmd-palette-list" class="cmd-palette-list" role="listbox"></div>
+      <div class="cmd-palette-list-wrap">
+        <div id="cmd-palette-list" class="cmd-palette-list" role="listbox"></div>
+      </div>
     </div>
   </div>
 
@@ -1036,6 +1088,6 @@
   <div id="yt-player-box" style="position:fixed;bottom:0;left:-320px;width:200px;height:200px;opacity:0.001;pointer-events:none;z-index:-999;"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/js/app.js?v=34"></script>
+  <script type="module" src="/js/app.js?v=35"></script>
 </body>
 </html>

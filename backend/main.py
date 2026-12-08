@@ -465,7 +465,15 @@ async def search_tracks(q: str = Query(..., min_length=1), limit: int = Query(18
             songs.extend(videos)
         return songs
 
-    raw = await asyncio.to_thread(_do_search)
+    try:
+        raw = await asyncio.to_thread(_do_search)
+    except Exception as exc:
+        print(f"[Search] failed for {q!r}: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail="Music search is temporarily unreachable. Check your connection and try again.",
+        )
+
     seen = set()
     results = []
     for item in raw:

@@ -44,15 +44,15 @@ const PREFS_KEY = "aura_prefs_v1";
 const SCRIPT_MODE_KEY = "aura_lyrics_script_mode_v1";
 
 const VIBE_PRESETS = {
-  chill: { id: "chill", label: "Liquid Chill", particle_mode: "float", speed: 0.45, turbulence: 0.65, default_colors: ["#1e3a5f", "#4fd1c5", "#81e6d9"] },
-  hype: { id: "hype", label: "Kinetic Hype", particle_mode: "burst", speed: 1.45, turbulence: 1.85, default_colors: ["#3b0764", "#f97316", "#facc15"] },
-  synth: { id: "synth", label: "Neon Synth", particle_mode: "warp", speed: 1.15, turbulence: 1.1, default_colors: ["#0f0728", "#ec4899", "#06b6d4"] },
-  melancholy: { id: "melancholy", label: "Velvet Rain", particle_mode: "rain", speed: 0.35, turbulence: 0.45, default_colors: ["#0f172a", "#38bdf8", "#94a3b8"] },
-  rock: { id: "rock", label: "Molten Core", particle_mode: "embers", speed: 1.35, turbulence: 2.1, default_colors: ["#2a0606", "#ef4444", "#fb923c"] },
-  romantic: { id: "romantic", label: "Golden Bloom", particle_mode: "stardust", speed: 0.55, turbulence: 0.75, default_colors: ["#3b0a2a", "#f43f5e", "#fda4af"] },
-  spiritual: { id: "spiritual", label: "Sacred Aura", particle_mode: "diya", speed: 0.40, turbulence: 0.55, default_colors: ["#1c0d04", "#f59e0b", "#fde68a"] },
-  cosmic: { id: "cosmic", label: "Cosmic Drift", particle_mode: "astral", speed: 0.68, turbulence: 0.85, default_colors: ["#09051a", "#8b5cf6", "#38bdf8"] },
-  anime: { id: "anime", label: "Sakura Drift", particle_mode: "sakura", speed: 0.72, turbulence: 0.90, default_colors: ["#1b0b24", "#f472b6", "#38bdf8"] },
+  chill: { id: "chill", label: "Liquid Chill", particle_mode: "float", speed: 0.45, turbulence: 0.65, default_colors: ["#0f1829", "#4fd1c5", "#81e6d9"] },
+  hype: { id: "hype", label: "Kinetic Hype", particle_mode: "burst", speed: 1.45, turbulence: 1.85, default_colors: ["#260642", "#f97316", "#facc15"] },
+  synth: { id: "synth", label: "Neon Synth", particle_mode: "warp", speed: 1.15, turbulence: 1.1, default_colors: ["#0b071e", "#ec4899", "#06b6d4"] },
+  melancholy: { id: "melancholy", label: "Velvet Rain", particle_mode: "rain", speed: 0.35, turbulence: 0.45, default_colors: ["#0c1322", "#38bdf8", "#94a3b8"] },
+  rock: { id: "rock", label: "Molten Core", particle_mode: "embers", speed: 1.35, turbulence: 2.1, default_colors: ["#1f0507", "#ef4444", "#fb923c"] },
+  romantic: { id: "romantic", label: "Golden Bloom", particle_mode: "stardust", speed: 0.55, turbulence: 0.75, default_colors: ["#24081d", "#f43f5e", "#fda4af"] },
+  spiritual: { id: "spiritual", label: "Sacred Aura", particle_mode: "diya", speed: 0.40, turbulence: 0.55, default_colors: ["#160b04", "#f59e0b", "#fde68a"] },
+  cosmic: { id: "cosmic", label: "Cosmic Drift", particle_mode: "astral", speed: 0.68, turbulence: 0.85, default_colors: ["#080517", "#8b5cf6", "#38bdf8"] },
+  anime: { id: "anime", label: "Sakura Drift", particle_mode: "sakura", speed: 0.72, turbulence: 0.90, default_colors: ["#15091d", "#f472b6", "#38bdf8"] },
 };
 
 const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
@@ -236,6 +236,7 @@ const fxTabBtns = Array.from(document.querySelectorAll("#fx-tab-bar .fx-tab-btn"
 const fxTabPanes = Array.from(document.querySelectorAll(".fx-tab-pane"));
 const fxYtNotice = document.getElementById("fx-yt-notice");
 const eqPresetsEl = document.getElementById("eq-presets");
+const eqCurveSvg = document.getElementById("eq-curve-svg");
 const eqBandSliders = Array.from(document.querySelectorAll("#eq-bands input[type='range']"));
 const eqNormalizeToggle = document.getElementById("eq-normalize-toggle");
 const crossfadePills = document.getElementById("crossfade-pills");
@@ -381,7 +382,7 @@ function loadPrefs() {
     themeSkin: "default",
     lyricsStyle: "kinetic",
     pastelBg: "off",
-    winterSnow: "gentle",
+    winterSnow: "off",
     animeSilhouette: null,
     albumBackdrop: true,
     particlesEnabled: true,
@@ -407,6 +408,24 @@ const prefs = loadPrefs();
 let previousVolume = prefs.volume || 0.85;
 volumeBar.value = String(prefs.volume);
 
+const EXTRA_FONT_STYLESHEET_URL =
+  "https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Playfair+Display:ital,wght@0,600;1,600&family=Shippori+Mincho:wght@600;700&family=Syne:wght@600;700;800&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap";
+let extraDisplayFontsLoaded = false;
+
+function ensureDynamicDisplayFonts(vibeId = currentVibeId, styleId = prefs.lyricsStyle) {
+  if (extraDisplayFontsLoaded || typeof document === "undefined") return;
+  const needsExtraVibe = ["hype", "rock", "anime", "romantic"].includes(vibeId);
+  const needsExtraStyle = ["constellation", "aerial", "warp", "wave", "collage"].includes(styleId);
+  if (!needsExtraVibe && !needsExtraStyle) return;
+  extraDisplayFontsLoaded = true;
+  if (document.getElementById("aura-extra-fonts")) return;
+  const link = document.createElement("link");
+  link.id = "aura-extra-fonts";
+  link.rel = "stylesheet";
+  link.href = EXTRA_FONT_STYLESHEET_URL;
+  document.head.appendChild(link);
+}
+
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -427,7 +446,7 @@ let isCrossfading = false;
 let crossfadeCleanupTimer = null;
 let smoothBass = 0;
 let smoothMid = 0;
-let currentVibeId = "synth";
+let currentVibeId = "chill";
 let lastBeatState = null;
 let silentFftFrames = 0;
 
@@ -1406,7 +1425,10 @@ function updateQueueBadges() {
     queueBadge.classList.toggle("hidden", upcomingCount === 0);
   }
   if (cinemaQueueCount) cinemaQueueCount.textContent = String(upcomingCount);
-  if (tabQueueCount) tabQueueCount.textContent = String(upcomingCount);
+  if (tabQueueCount) {
+    tabQueueCount.textContent = String(upcomingCount);
+    tabQueueCount.classList.toggle("hidden", upcomingCount === 0);
+  }
 }
 
 function renderQueue() {
@@ -1784,6 +1806,61 @@ function updateActiveFxChip(fx, matchedPreset) {
   activeFxChip.classList.remove("hidden");
 }
 
+function renderEqCurveSvg(bands = [0, 0, 0, 0, 0]) {
+  if (!eqCurveSvg) return;
+  const W = 380;
+  const H = 86;
+  const padX = 24;
+  const topY = 12;
+  const botY = 66;
+  const midY = (topY + botY) / 2;
+  const freqs = ["60Hz", "230Hz", "910Hz", "3.6k", "14k"];
+  const pts = freqs.map((_, idx) => {
+    const raw = Number(bands?.[idx] ?? 0);
+    const clamped = Math.max(-12, Math.min(12, Number.isFinite(raw) ? raw : 0));
+    const x = padX + (idx / (freqs.length - 1)) * (W - padX * 2);
+    const y = midY - (clamped / 12) * ((botY - topY) / 2);
+    return { x, y, db: clamped };
+  });
+
+  let curveD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const cx = ((p0.x + p1.x) / 2).toFixed(1);
+    curveD += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  const areaD = `${curveD} L ${pts[pts.length - 1].x.toFixed(1)} ${botY} L ${pts[0].x.toFixed(1)} ${botY} Z`;
+
+  const gridLines = [-12, 0, 12]
+    .map((db) => {
+      const y = midY - (db / 12) * ((botY - topY) / 2);
+      const isZero = db === 0;
+      return `<line x1="${padX}" y1="${y.toFixed(1)}" x2="${W - padX}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="${isZero ? "0.22" : "0.08"}" stroke-width="1" ${isZero ? "" : 'stroke-dasharray="3 4"'} />`;
+    })
+    .join("");
+
+  const nodes = pts
+    .map((p, idx) => `
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="var(--accent-2)" stroke="var(--text-main)" stroke-opacity="0.7" stroke-width="1.2" />
+      <text x="${p.x.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="currentColor" fill-opacity="0.5" font-size="9" font-family="var(--font-mono)">${freqs[idx]}</text>
+    `)
+    .join("");
+
+  eqCurveSvg.innerHTML = `
+    <defs>
+      <linearGradient id="eq-area-fill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--accent-2)" stop-opacity="0.34" />
+        <stop offset="100%" stop-color="var(--accent-2)" stop-opacity="0.02" />
+      </linearGradient>
+    </defs>
+    ${gridLines}
+    <path d="${areaD}" fill="url(#eq-area-fill)" />
+    <path d="${curveD}" fill="none" stroke="var(--accent-2)" stroke-width="2.2" stroke-linecap="round" />
+    ${nodes}
+  `;
+}
+
 function syncAudioFxUI() {
   eqBandSliders.forEach((slider, idx) => {
     const val = Number(prefs.eqBands?.[idx] ?? 0);
@@ -1792,6 +1869,7 @@ function syncAudioFxUI() {
     const label = document.getElementById(`eq-val-${idx}`);
     if (label) label.textContent = `${val > 0 ? "+" : ""}${val} dB`;
   });
+  renderEqCurveSvg(prefs.eqBands);
 
   eqPresetsEl?.querySelectorAll(".eq-preset-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.preset === prefs.eqPreset);
@@ -1890,6 +1968,7 @@ function applyVisualPreferences() {
   document.body.setAttribute("data-bright-bg", String(isBrightCanvas));
   document.body.setAttribute("data-winter-snow", winterSnow);
   document.body.setAttribute("data-lyrics-style", lyricsStyle);
+  ensureDynamicDisplayFonts(currentVibeId, lyricsStyle);
   scene3D.setVisualOptions({ intensity, particlesEnabled, skin, pastelBg });
   snowOverlay.setOptions({
     mode: winterSnow,
@@ -2109,8 +2188,15 @@ themeSkinPills?.addEventListener("click", (e) => {
   if (!btn) return;
   const nextSkin = btn.dataset.skin || "default";
   prefs.themeSkin = nextSkin;
-  if (nextSkin === "pastel" && (!prefs.pastelBg || prefs.pastelBg === "off")) {
-    prefs.pastelBg = "daydream";
+  if (nextSkin === "pastel") {
+    if (!prefs.pastelBg || prefs.pastelBg === "off") {
+      prefs.pastelBg = "daydream";
+    }
+  } else {
+    prefs.pastelBg = "off";
+    if (nextSkin === "default" || nextSkin === "manga") {
+      prefs.animeSilhouette = null;
+    }
   }
   savePrefs();
   applyVisualPreferences();
@@ -2462,6 +2548,7 @@ function applyVibe(vibeObj, keepAlbumColors = false) {
   merged.colors = colors;
 
   document.body.setAttribute("data-vibe", merged.id);
+  ensureDynamicDisplayFonts(merged.id, normalizeLyricsStyle(prefs.lyricsStyle));
   document.documentElement.style.setProperty("--bg-base", colors[0]);
   document.documentElement.style.setProperty("--accent-1", colors[1]);
   document.documentElement.style.setProperty("--accent-2", colors[2]);
@@ -2474,10 +2561,53 @@ function applyVibe(vibeObj, keepAlbumColors = false) {
   scene3D.setVibe(merged);
 }
 
+const DISCOVER_CACHE_KEY = "aura_discover_cache_v1";
+
+function saveDiscoverCache(tracks) {
+  if (!Array.isArray(tracks) || !tracks.length) return;
+  try {
+    localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify(tracks.slice(0, 24)));
+  } catch {}
+}
+
+function loadDiscoverCache() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DISCOVER_CACHE_KEY) || "null");
+    return Array.isArray(parsed) ? parsed.filter((t) => t && t.videoId) : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderDiscoverEmptyState(container, { title, subtitle, retryLabel = "Try Again", onRetry = null } = {}) {
+  if (!container) return;
+  container.innerHTML = "";
+  const card = document.createElement("div");
+  card.className = "discover-empty-card";
+  card.innerHTML = `
+    <div class="discover-empty-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+    </div>
+    <div class="discover-empty-title">${escapeHtml(title || "No tracks available")}</div>
+    <div class="discover-empty-sub">${escapeHtml(subtitle || "Check your connection or search by song, artist, or Spotify / YouTube URL.")}</div>
+  `;
+  if (typeof onRetry === "function") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "discover-retry-btn";
+    btn.textContent = retryLabel;
+    btn.addEventListener("click", onRetry);
+    card.appendChild(btn);
+  }
+  container.appendChild(card);
+}
+
 // ================= TRACK RENDERING & PLAYBACK =================
 function createTrackRow(track, idx, sourceList, options = {}) {
   const row = document.createElement("div");
   row.className = "track-item";
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
   row.dataset.vid = track.videoId;
   if (currentTrack && currentTrack.videoId === track.videoId) row.classList.add("active");
 
@@ -2492,8 +2622,8 @@ function createTrackRow(track, idx, sourceList, options = {}) {
     </div>
     <span class="track-item-dur">${escapeHtml(track.durationText || formatTime(track.duration))}</span>
     <div class="track-actions-wrap">
-      <button class="track-action-btn" title="${actionTitle}">${actionSymbol}</button>
-      <button class="track-menu-btn" title="More options" aria-label="More options">
+      <button type="button" class="track-action-btn" title="${actionTitle}">${actionSymbol}</button>
+      <button type="button" class="track-menu-btn" title="More options" aria-label="More options">
         <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
       </button>
     </div>
@@ -2501,7 +2631,7 @@ function createTrackRow(track, idx, sourceList, options = {}) {
 
   attachThumbFallback(row.querySelector("img"), track.videoId);
 
-  row.addEventListener("click", () => {
+  const activateRow = () => {
     if (options.queueOnlyClicked) {
       unshuffledQueue = null;
       queue = [{ ...track }];
@@ -2509,6 +2639,15 @@ function createTrackRow(track, idx, sourceList, options = {}) {
       return;
     }
     playTrackList(sourceList, idx);
+  };
+
+  row.addEventListener("click", activateRow);
+  row.addEventListener("keydown", (e) => {
+    if (e.target !== row) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      activateRow();
+    }
   });
 
   row.addEventListener("contextmenu", (e) => {
@@ -2554,7 +2693,12 @@ function renderDiscoverList(tracks, rowOptions = {}) {
   discoverTracks = tracks;
   trackListEl.innerHTML = "";
   if (!tracks.length) {
-    trackListEl.innerHTML = `<div class="skeleton-loader">No tracks found. Try another search.</div>`;
+    renderDiscoverEmptyState(trackListEl, rowOptions.emptyState || {
+      title: "No tracks found",
+      subtitle: "Try another title, artist, mood filter, or paste a YouTube or Spotify URL.",
+      retryLabel: "Reload Mix",
+      onRetry: () => loadDiscover(),
+    });
     return;
   }
   tracks.forEach((t, idx) => {
@@ -2817,6 +2961,8 @@ function renderPlaylistsHome() {
   playlists.forEach((pl) => {
     const card = document.createElement("div");
     card.className = "playlist-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
     const cover = pl.tracks[0]?.thumbnail;
     const isFav = pl.id === "favorites";
 
@@ -2828,10 +2974,17 @@ function renderPlaylistsHome() {
         <div class="playlist-card-title">${escapeHtml(pl.name)}</div>
         <div class="playlist-card-sub">${pl.tracks.length} ${pl.tracks.length === 1 ? "song" : "songs"}</div>
       </div>
-      ${isFav ? "" : `<button class="track-action-btn" title="Delete playlist">&times;</button>`}
+      ${isFav ? "" : `<button type="button" class="track-action-btn" title="Delete playlist">&times;</button>`}
     `;
 
     card.addEventListener("click", () => renderPlaylistDetail(pl.id));
+    card.addEventListener("keydown", (e) => {
+      if (e.target !== card) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        renderPlaylistDetail(pl.id);
+      }
+    });
 
     const delBtn = card.querySelector(".track-action-btn");
     if (delBtn) {
@@ -3438,11 +3591,25 @@ async function selectMoodChip(chip) {
   renderTrackSkeletons(trackListEl, 6);
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(chip.query)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (activeMoodId !== chip.id) return;
-    renderDiscoverList(data.results || []);
+    renderDiscoverList(data.results || [], {
+      emptyState: {
+        title: `No ${chip.label} tracks reached`,
+        subtitle: "Upstream catalog returned no tracks right now. Check connection or retry.",
+        retryLabel: `Retry ${chip.label}`,
+        onRetry: () => selectMoodChip(chip),
+      },
+    });
   } catch {
-    trackListEl.innerHTML = `<div class="skeleton-loader">Could not load ${escapeHtml(chip.label)} tracks.</div>`;
+    if (activeMoodId !== chip.id) return;
+    renderDiscoverEmptyState(trackListEl, {
+      title: `${chip.label} mix unavailable`,
+      subtitle: "Could not reach YouTube Music search right now.",
+      retryLabel: "Retry",
+      onRetry: () => selectMoodChip(chip),
+    });
   }
 }
 
@@ -3503,11 +3670,18 @@ searchInput.addEventListener("input", () => {
     renderTrackSkeletons(trackListEl, 6);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (searchInput.value.trim() !== q) return;
       renderDiscoverList(data.results || []);
     } catch {
-      trackListEl.innerHTML = `<div class="skeleton-loader">Search failed. Check backend server.</div>`;
+      if (searchInput.value.trim() !== q) return;
+      renderDiscoverEmptyState(trackListEl, {
+        title: "Search unavailable",
+        subtitle: "YouTube Music search could not be reached. Verify connection and try again.",
+        retryLabel: "Retry Search",
+        onRetry: () => searchInput.dispatchEvent(new Event("input")),
+      });
     }
   }, delayMs);
 });
@@ -3539,10 +3713,13 @@ async function loadDiscover() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (data.results && data.results.length) {
-        renderDiscoverList(data.results);
-        return;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.results && data.results.length) {
+          saveDiscoverCache(data.results);
+          renderDiscoverList(data.results);
+          return;
+        }
       }
     } catch (err) {
       console.warn("Recommendations failed, falling back to trending:", err);
@@ -3553,11 +3730,31 @@ async function loadDiscover() {
   renderTrackSkeletons(trackListEl, 6);
   try {
     const res = await fetch("/api/trending");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    renderDiscoverList(data.results || []);
+    const results = data.results || [];
+    if (results.length) {
+      saveDiscoverCache(results);
+      renderDiscoverList(results);
+      return;
+    }
   } catch {
-    trackListEl.innerHTML = `<div class="skeleton-loader">Start the FastAPI backend to browse YouTube.</div>`;
+    // Fall through to cached tracks or clean offline card
   }
+
+  const cached = loadDiscoverCache();
+  if (cached.length) {
+    listHeading.textContent = "Saved Spatial Mix (Offline Cache)";
+    renderDiscoverList(cached);
+    return;
+  }
+
+  renderDiscoverEmptyState(trackListEl, {
+    title: "Catalog Offline",
+    subtitle: "Connect to the internet to stream YouTube Music charts, or open your saved playlists.",
+    retryLabel: "Reconnect",
+    onRetry: () => loadDiscover(),
+  });
 }
 
 // ================= TRANSPORT & AUDIO EVENTS =================
@@ -4027,15 +4224,38 @@ function renderCommandPalette() {
     cmdPaletteList.innerHTML = `<div class="empty-msg">No matching tracks or commands</div>`;
     return;
   }
-  cmdPaletteList.innerHTML = items.map((item, idx) => `
+  const showSections = !query.trim();
+  const groupLabels = {
+    Action: "Quick Actions",
+    Track: "Tracks",
+    Playlist: "Playlists",
+    Vibe: "Atmospheres",
+    "Sound Mode": "Sound Modes",
+    Lyrics: "Lyrics Styles",
+    Timer: "Sleep Timer",
+    Atmosphere: "Visual FX",
+  };
+  let lastGroup = "";
+  cmdPaletteList.innerHTML = items.map((item, idx) => {
+    let headerHtml = "";
+    if (showSections && item.kind !== lastGroup) {
+      lastGroup = item.kind;
+      const heading = groupLabels[item.kind] || item.kind;
+      headerHtml = `<div class="cmd-section-title" role="presentation">${escapeHtml(heading)}</div>`;
+    }
+    const shortcutHtml = item.shortcut ? `<kbd class="cmd-kbd">${escapeHtml(item.shortcut)}</kbd>` : "";
+    return `${headerHtml}
     <button type="button" class="cmd-item${idx === cmdSelectedIdx ? " selected" : ""}" data-cmd-idx="${idx}" role="option" aria-selected="${idx === cmdSelectedIdx ? "true" : "false"}">
       <div class="cmd-item-main">
         <div class="cmd-item-title">${escapeHtml(item.title)}</div>
         <div class="cmd-item-sub">${escapeHtml(item.subtitle || "")}</div>
       </div>
-      <span class="cmd-item-kind">${escapeHtml(item.kind)}</span>
-    </button>
-  `).join("");
+      <div class="cmd-item-right">
+        ${shortcutHtml}
+        <span class="cmd-item-kind">${escapeHtml(item.kind)}</span>
+      </div>
+    </button>`;
+  }).join("");
 }
 
 function closeCommandPalette() {
@@ -4754,7 +4974,7 @@ function drawCoverSpectrumHalo(now, bass, mid, high, isPlaying, beatState = null
   const beatPhase = beatState?.phase || 0;
   const haloRadius = baseHalf + beatPulse * 4.5 * inten;
 
-  const bars = 68;
+  const bars = 48;
   const phaseShift = now * 0.0008;
   const grad = ctx.createLinearGradient(0, 0, rect.width, rect.height);
   grad.addColorStop(0, activeHaloAccent1);
@@ -4805,8 +5025,8 @@ function drawCoverSpectrumHalo(now, bass, mid, high, isPlaying, beatState = null
 
   // Radial spectrum rays extending smoothly from the squircle perimeter
   ctx.lineCap = "round";
-  ctx.lineWidth = 2.4;
-  ctx.globalAlpha = Math.min(0.88, (isPlaying ? 0.58 + beatPulse * 0.16 : 0.18) * inten);
+  ctx.lineWidth = 1.8;
+  ctx.globalAlpha = Math.min(0.68, (isPlaying ? 0.42 + beatPulse * 0.14 : 0.14) * inten);
 
   const hasLiveFFT = hasLiveFFTArg !== null
     ? Boolean(hasLiveFFTArg && analyser && freqData && freqData.length >= 64)
@@ -5638,6 +5858,7 @@ syncAudioFxUI();
 updateVolumeIcon(prefs.volume);
 syncRangeFill(volumeBar);
 syncRangeFill(seekBar);
+applyVibe(VIBE_PRESETS.chill);
 applyVisualPreferences();
 renderMoodChips();
 renderRecentShelf();

@@ -1628,9 +1628,20 @@ export async function renderLyricCardBlob({
   canvas.height = height;
   const ctx = canvas.getContext("2d");
 
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    try {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => setTimeout(resolve, 350)),
+      ]);
+    } catch {
+      // Ignore font loading errors in headless environments
+    }
+  }
+
   const [bgBase, accent1, accent2] = colors && colors.length >= 3
     ? colors
-    : ["#0f0728", "#ec4899", "#06b6d4"];
+    : ["#0a0c16", "#94a3b8", "#38bdf8"];
 
   let artImg = null;
   if (thumbUrl) {
@@ -1735,23 +1746,32 @@ export async function renderLyricCardBlob({
   const primaryText = isCream ? "#1d1815" : "#ffffff";
   const secondaryText = isCream ? "rgba(29, 24, 21, 0.62)" : "rgba(255,255,255,0.68)";
   const footerText = isCream ? accent1 : accent2;
+  const dividerColor = isCream ? "rgba(29, 24, 21, 0.12)" : "rgba(255, 255, 255, 0.14)";
 
   ctx.fillStyle = primaryText;
-  ctx.font = "700 36px Inter, system-ui, sans-serif";
+  ctx.font = '700 36px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
   const maxMetaW = cardW - 120 - artSize - 32;
   ctx.fillText(truncateText(ctx, title || "Unknown Track", maxMetaW), headerX + artSize + 30, headerY + 56);
 
   ctx.fillStyle = secondaryText;
-  ctx.font = "500 28px Inter, system-ui, sans-serif";
+  ctx.font = '500 26px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
   ctx.fillText(truncateText(ctx, artist || "", maxMetaW), headerX + artSize + 30, headerY + 100);
+
+  // Subtle editorial hairline rule under track header
+  ctx.strokeStyle = dividerColor;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(headerX, headerY + artSize + 34);
+  ctx.lineTo(headerX + cardW - 120, headerY + artSize + 34);
+  ctx.stroke();
 
   // Lyric lines wrapped nicely (supports dual-script lines separated by \n)
   ctx.fillStyle = primaryText;
   const quoteLines = [];
-  const quoteFontSize = lines.length <= 2 ? 52 : 42;
+  const quoteFontSize = lines.length <= 2 ? 54 : 42;
   ctx.font = isCream
-    ? `700 ${quoteFontSize}px "Instrument Serif", Georgia, serif`
-    : `700 ${quoteFontSize}px "Space Grotesk", Inter, sans-serif`;
+    ? `italic 400 ${quoteFontSize}px "Instrument Serif", Georgia, serif`
+    : `600 ${quoteFontSize}px "Space Grotesk", "Plus Jakarta Sans", sans-serif`;
   const textMaxW = cardW - 128;
 
   for (const raw of lines) {
@@ -1766,7 +1786,7 @@ export async function renderLyricCardBlob({
 
   const lineH = quoteFontSize * 1.38;
   const totalTextH = quoteLines.length * lineH;
-  let y = Math.max(headerY + artSize + 95, (height - totalTextH) / 2 + 20);
+  let y = Math.max(headerY + artSize + 108, (height - totalTextH) / 2 + 24);
 
   for (const ql of quoteLines) {
     if (ql === "") {
@@ -1777,13 +1797,20 @@ export async function renderLyricCardBlob({
     y += lineH;
   }
 
-  // Footer branding (+ optional active Sound Mode stamp)
+  // Footer hairline + branding (+ optional active Sound Mode stamp)
+  ctx.strokeStyle = dividerColor;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(headerX, pad + cardH - 104);
+  ctx.lineTo(headerX + cardW - 120, pad + cardH - 104);
+  ctx.stroke();
+
   ctx.fillStyle = footerText;
-  ctx.font = "700 24px Inter, system-ui, sans-serif";
+  ctx.font = '700 22px "Plus Jakarta Sans", Inter, system-ui, sans-serif';
   const footerBrand = soundModeLabel
-    ? `✦ AURA SPATIAL · ${soundModeLabel.toUpperCase()}`
-    : "✦ AURA SPATIAL MUSIC";
-  ctx.fillText(footerBrand, headerX, pad + cardH - 56);
+    ? `AURA SPATIAL · ${soundModeLabel.toUpperCase()}`
+    : "AURA SPATIAL MUSIC";
+  ctx.fillText(footerBrand, headerX, pad + cardH - 54);
 
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }

@@ -206,14 +206,15 @@ def _color_vibrancy(rgb: Tuple[int, int, int]) -> float:
 
 
 async def extract_palette(client: httpx.AsyncClient, image_url: str) -> List[str]:
+    default_palette = ["#10121c", "#94a3b8", "#38bdf8"]
     if not is_allowed_thumbnail_url(image_url):
-        return ["#181828", "#6366f1", "#ec4899"]
+        return default_palette
 
     try:
         resp = await client.get(image_url, timeout=6.0)
         resp.raise_for_status()
         if len(resp.content) > MAX_THUMB_BYTES:
-            return ["#121324", "#6366f1", "#38bdf8"]
+            return default_palette
         img = Image.open(io.BytesIO(resp.content)).convert("RGB")
         img = img.resize((96, 96))
         quantized = img.quantize(colors=10, method=Image.Quantize.MEDIANCUT)
@@ -221,7 +222,7 @@ async def extract_palette(client: httpx.AsyncClient, image_url: str) -> List[str
         counts = quantized.getcolors()
 
         if not palette or not counts:
-            return ["#181828", "#6366f1", "#ec4899"]
+            return default_palette
 
         candidates = []
         for count, idx in counts:
@@ -240,21 +241,23 @@ async def extract_palette(client: httpx.AsyncClient, image_url: str) -> List[str
                 accent_2 = rgb
                 break
 
-        # Deep atmospheric base color derived from dominant tone (keep above 8-bit crush zone)
+        # Deep atmospheric base color derived from dominant tone (avoid harsh saturation & 8-bit crush)
         r, g, b = [c / 255.0 for c in accent_1]
         h, s, _ = colorsys.rgb_to_hsv(r, g, b)
-        base_rgb = tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h, min(s, 0.75), 0.22))
+        base_rgb = tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h, min(s, 0.48), 0.16))
 
-        # Ensure accents are luminous enough for neon/glass highlights
-        def boost(rgb_tuple: Tuple[int, int, int]) -> str:
+        # Keep accents refined and luminous without forcing muted covers into harsh neon
+        def refine_accent(rgb_tuple: Tuple[int, int, int]) -> str:
             rr, gg, bb = [c / 255.0 for c in rgb_tuple]
             hh, ss, vv = colorsys.rgb_to_hsv(rr, gg, bb)
-            boosted = colorsys.hsv_to_rgb(hh, max(ss, 0.55), max(vv, 0.72))
-            return _rgb_to_hex(tuple(int(c * 255) for c in boosted))
+            refined_s = min(0.80, max(ss * 0.92, 0.24 if ss > 0.08 else ss))
+            refined_v = min(0.90, max(vv, 0.66))
+            refined = colorsys.hsv_to_rgb(hh, refined_s, refined_v)
+            return _rgb_to_hex(tuple(int(c * 255) for c in refined))
 
-        return [_rgb_to_hex(base_rgb), boost(accent_1), boost(accent_2)]
+        return [_rgb_to_hex(base_rgb), refine_accent(accent_1), refine_accent(accent_2)]
     except Exception:
-        return ["#121324", "#6366f1", "#38bdf8"]
+        return default_palette
 
 
 def classify_vibe(title: str, artist: str, lyrics_text: str = "") -> Dict:

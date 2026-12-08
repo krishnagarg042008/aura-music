@@ -95,12 +95,12 @@ const BACKDROP_FRAG = `
     );
     float f = fbm(flowUv * 1.9 + q * (1.35 + turb * 0.24 + (uBass * 1.05 + uBeat * 0.42) * inten));
 
-    vec3 col = mix(uColorBase, uColorA, smoothstep(0.18, 0.82, f));
-    col = mix(col, uColorB, smoothstep(0.45, 0.94, length(q) * 0.72 + (uBass * 0.22 + uMid * 0.16 + uBeat * 0.14) * inten));
+    vec3 col = mix(uColorBase, uColorA, smoothstep(0.28, 0.92, f) * 0.44);
+    col = mix(col, uColorB, smoothstep(0.48, 0.96, length(q) * 0.68 + (uBass * 0.22 + uMid * 0.16 + uBeat * 0.14) * inten) * 0.38);
 
     // Vocal/mid aurora ribbon across the upper atmosphere
     float ribbonWave = sin(uv.x * 4.2 + t * 1.5 + q.x * 2.8) * 0.14 + 0.60;
-    float auroraBand = exp(-abs(uv.y - ribbonWave) * 7.5) * (0.13 + uMid * 0.28 + uBeat * 0.14) * inten;
+    float auroraBand = exp(-abs(uv.y - ribbonWave) * 8.2) * (0.10 + uMid * 0.24 + uBeat * 0.12) * inten;
     col += mix(uColorA, uColorB, uv.x) * auroraBand;
 
     // Anime Pastel Sky Presets (1=Daydream Clouds, 2=Peach Dusk, 3=Ghibli Breeze, 4=Night Lavender)
@@ -425,9 +425,9 @@ export class VibeScene3D {
     this.rafId = null;
 
     this.targetColors = {
-      base: new THREE.Color("#0f0728"),
-      a: new THREE.Color("#ec4899"),
-      b: new THREE.Color("#06b6d4"),
+      base: new THREE.Color("#0a0c16"),
+      a: new THREE.Color("#64748b"),
+      b: new THREE.Color("#38bdf8"),
     };
 
     this.vibe = {
